@@ -67,3 +67,39 @@ html, body, #root { margin: 0; height: 100%; }
   0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
   100% { box-shadow: 0 0 0 20px rgba(220, 38, 38, 0); }
 }
+
+.actions { display: flex; gap: 10px; margin-top: 12px; }
+button.primary {
+  border: 0; border-radius: 14px; padding: 14px; width: 100%;
+  background: var(--navy); color: #fff; font-size: 17px; font-weight: 700; cursor: pointer;
+}
+button.primary:disabled { background: #cbd5e1; color: #64748b; cursor: default; }
+button.primary.big { font-size: 18px; padding: 16px; }
+button.link { border: 0; background: none; color: var(--muted); font-size: 15px; padding: 12px; width: 100%; cursor: pointer; }
+
+.backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.35); display: flex; align-items: flex-end; }
+.report {
+  width: 100%; padding: 20px 16px 34px; border-radius: 20px 20px 0 0; background: #fff;
+  animation: slide-up 0.2s ease-out;
+}
+@keyframes slide-up { from { transform: translateY(100%); } to { transform: none; } }
+.report h2 { margin: 0 0 14px; font-size: 20px; color: var(--navy); }
+.choices { display: grid; gap: 10px; margin-bottom: 14px; }
+.choice {
+  display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 14px;
+  border: 2px solid #e5e7eb; background: #f9fafb; font-size: 17px; font-weight: 600; color: var(--ink);
+  text-align: left; cursor: pointer;
+}
+.choice-icon { font-size: 22px; }
+.tick { margin-left: auto; font-size: 20px; }
+.choice.kite.picked { border-color: var(--kite); background: #f3e8ff; color: #6b21a8; }
+.choice.string.picked { border-color: var(--string); background: #fef2f2; color: #991b1b; }
+.hint, .error { margin: 0 0 10px; font-size: 14px; }
+.hint { color: var(--muted); }
+.error { color: #b91c1c; }
+
+.toast {
+  position: absolute; left: 50%; bottom: 210px; transform: translateX(-50%);
+  padding: 10px 16px; border-radius: 999px; background: #15803d; color: #fff;
+  font-size: 15px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+}

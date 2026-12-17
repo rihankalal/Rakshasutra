@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchZones } from './api.js'
+import ReportSheet from './ReportSheet.jsx'
 import { NEAR_M, distanceM, fillColor, zoneLabel, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const PUNE = [73.8567, 18.5204]
@@ -25,6 +26,15 @@ export default function App() {
   const [position, setPosition] = useState(null)
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const [toast, setToast] = useState('')
+
+  function onReportSent(zone, merged) {
+    setReporting(false)
+    setZones((list) => [...list.filter((z) => z.id !== zone.id), zone])
+    setToast(merged ? `Added to a zone · ${zone.count} reports · expires in 3 h` : 'Zone added · expires in 3 h')
+    setTimeout(() => setToast(''), 4000)
+  }
 
   // Map setup
   useEffect(() => {
@@ -115,6 +125,7 @@ export default function App() {
         {hasDemo && <span className="pill">Demo data</span>}
       </header>
       {offline && <div className="notice">No internet, showing last known zones</div>}
+      {toast && <div className="toast" role="status">{toast}</div>}
       <footer className="sheet">
         <div className="status">
           <span>{status}</span>
@@ -124,7 +135,11 @@ export default function App() {
           <span><i className="dot kite" /> Kites flying</span>
           <span><i className="dot string" /> String on road</span>
         </div>
+        <div className="actions">
+          <button className="primary big" onClick={() => setReporting(true)}>🪁 Report</button>
+        </div>
       </footer>
+      {reporting && <ReportSheet position={position} onClose={() => setReporting(false)} onSent={onReportSent} />}
     </div>
   )
 }
