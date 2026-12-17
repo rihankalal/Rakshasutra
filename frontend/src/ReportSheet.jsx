@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sendReport } from './api.js'
+import { sendReport, uploadPhoto } from './api.js'
 
 const TYPES = [
   { id: 'kite', icon: '🪁', label: 'Kites in the sky' },
@@ -14,12 +14,14 @@ export default function ReportSheet({ position, onClose, onSent }) {
   const [type, setType] = useState(null)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [photo, setPhoto] = useState(null) // File from the camera
 
   async function send() {
     setSending(true)
     setError('')
     try {
-      const { zone, merged } = await sendReport({ lat: position[1], lng: position[0], type })
+      const photoKey = photo ? await uploadPhoto(photo) : undefined
+      const { zone, merged } = await sendReport({ lat: position[1], lng: position[0], type, photoKey })
       onSent(zone, merged)
     } catch (err) {
       setError(err.message)
@@ -45,6 +47,15 @@ export default function ReportSheet({ position, onClose, onSent }) {
             </button>
           ))}
         </div>
+        <label className={`photo-pick${photo ? ' has' : ''}`}>
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => setPhoto(e.target.files[0] || null)}
+          />
+          {photo ? <>📷 Photo added <span className="tick">✓</span></> : <>📷 Add a photo <span className="opt">optional · counts as 2</span></>}
+        </label>
         {!position && <p className="hint">Waiting for your location…</p>}
         {error && <p className="error">{error}</p>}
         <button className="primary" disabled={!type || !position || sending} onClick={send}>

@@ -17,13 +17,13 @@ export async function fetchZones() {
 }
 
 /** Sends a report. Resolves to { zone, merged }; rejects with a message fit to show the rider. */
-export async function sendReport({ lat, lng, type }) {
+export async function sendReport({ lat, lng, type, photoKey }) {
   let res
   try {
     res = await fetch(`${API_URL}/reports`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ lat, lng, type, device_id: deviceId() }),
+      body: JSON.stringify({ lat, lng, type, device_id: deviceId(), photo_key: photoKey }),
     })
   } catch {
     throw new Error('No internet. Try again in a moment.')
@@ -41,4 +41,32 @@ export async function sendVote(zoneId, vote) {
     body: JSON.stringify({ vote, device_id: deviceId() }),
   })
   if (!res.ok && res.status !== 409) throw new Error(`Vote failed (${res.status})`)
+}
+
+/** Shrinks a camera photo to a JPEG at most 1280 px wide. */
+async function toSmallJpeg(file) {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8))
+}
+
+/** Uploads a photo straight to S3. Resolves to its key for sendReport. */
+export async function uploadPhoto(file) {
+  try {
+    const res = await fetch(`${API_URL}/photos`, { method: 'POST' })
+    if (!res.ok) throw new Error()
+    const { key, url, fields } = await res.json()
+    const form = new FormData()
+    Object.entries(fields).forEach(([k, v]) => form.append(k, v))
+    form.append('file', await toSmallJpeg(file))
+    const up = await fetch(url, { method: 'POST', body: form })
+    if (!up.ok) throw new Error()
+    return key
+  } catch {
+    throw new Error('Photo upload failed. Send without it, or try again.')
+  }
 }

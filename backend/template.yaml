@@ -24,6 +24,26 @@ Resources:
         AttributeName: expires_at
         Enabled: true
 
+  PhotosBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ['*']
+            AllowedMethods: [POST, GET]
+            AllowedHeaders: [content-type]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteAfterOneDay
+            Status: Enabled
+            ExpirationInDays: 1
+
   Api:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -43,9 +63,12 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref ZonesTable
+          BUCKET_NAME: !Ref PhotosBucket
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ZonesTable
+        - S3CrudPolicy:
+            BucketName: !Ref PhotosBucket
       Events:
         ListZones:
           Type: HttpApi
@@ -53,6 +76,9 @@ Resources:
         AddReport:
           Type: HttpApi
           Properties: {ApiId: !Ref Api, Path: /reports, Method: POST}
+        PhotoUpload:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /photos, Method: POST}
         Vote:
           Type: HttpApi
           Properties: {ApiId: !Ref Api, Path: '/zones/{id}/vote', Method: POST}

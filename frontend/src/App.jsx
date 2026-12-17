@@ -94,10 +94,18 @@ export default function App() {
       el.className = `zone-label ${z.type}${z.type === 'string' || z.count >= 4 ? ' hot' : ''}`
       el.textContent = zoneLabel(z)
       const what = z.type === 'string' ? 'String on road' : 'Kites flying'
-      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(
+      const body = document.createElement('div')
+      body.innerHTML =
         `<strong>${what}</strong><br>${z.count} report${z.count > 1 ? 's' : ''} · last ${minutesAgo(z.updated_at)}` +
-          (z.demo ? '<br><em>Demo data</em>' : ''),
-      )
+        (z.demo ? '<br><em>Demo data</em>' : '')
+      if (z.photo_url) {
+        const img = document.createElement('img')
+        img.className = 'zone-photo'
+        img.alt = 'Photo from a rider'
+        img.src = z.photo_url
+        body.prepend(img)
+      }
+      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setDOMContent(body)
       return new maplibregl.Marker({ element: el }).setLngLat([z.lng, z.lat]).setPopup(popup).addTo(map.current)
     })
   }, [zones, mapReady])
