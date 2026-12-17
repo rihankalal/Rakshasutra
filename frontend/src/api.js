@@ -32,3 +32,13 @@ export async function sendReport({ lat, lng, type }) {
   if (!res.ok) throw new Error(data.error || `Report failed (${res.status})`)
   return data
 }
+
+/** Records "still there" (active) or "cleared" for a zone. Duplicate votes are ignored. */
+export async function sendVote(zoneId, vote) {
+  const res = await fetch(`${API_URL}/zones/${zoneId}/vote`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ vote, device_id: deviceId() }),
+  })
+  if (!res.ok && res.status !== 409) throw new Error(`Vote failed (${res.status})`)
+}

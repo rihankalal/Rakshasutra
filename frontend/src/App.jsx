@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchZones } from './api.js'
 import ReportSheet from './ReportSheet.jsx'
+import RideMode from './RideMode.jsx'
 import { NEAR_M, distanceM, fillColor, zoneLabel, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const PUNE = [73.8567, 18.5204]
@@ -27,6 +28,7 @@ export default function App() {
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
   const [reporting, setReporting] = useState(false)
+  const [riding, setRiding] = useState(false)
   const [toast, setToast] = useState('')
 
   function onReportSent(zone, merged) {
@@ -136,9 +138,11 @@ export default function App() {
           <span><i className="dot string" /> String on road</span>
         </div>
         <div className="actions">
+          <button className="primary big" onClick={() => setRiding(true)}>🏍 Ride</button>
           <button className="primary big" onClick={() => setReporting(true)}>🪁 Report</button>
         </div>
       </footer>
+      {riding && <RideMode zones={zones} onExit={() => setRiding(false)} />}
       {reporting && <ReportSheet position={position} onClose={() => setReporting(false)} onSent={onReportSent} />}
     </div>
   )
