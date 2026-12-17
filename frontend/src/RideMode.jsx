@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { sendVote } from './api.js'
 import { Icon } from './icons.jsx'
 import { DEMO_ZONES, startDemoRide } from './demoRide.js'
+import { LANGS, STRINGS, VOICE_FOR } from './strings.js'
 import { distanceM } from './zones.js'
 
 const ALERT_M = 300 // warn when a zone centre is this close
@@ -50,12 +51,12 @@ function mostUrgent(near) {
 
 /**
  * Full-screen, hands-free ride mode. Never asks for a tap while moving.
- * @param {{ zones: object[], demo?: boolean, onExit: () => void }} props
+ * @param {{ zones: object[], lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
  */
-export default function RideMode({ zones: liveZones, demo = false, onExit }) {
+export default function RideMode({ zones: liveZones, lang, onLang, demo = false, onExit }) {
+  const t = STRINGS[lang]
   const zones = demo ? DEMO_ZONES : liveZones
   const [fix, setFix] = useState(null) // { lat, lng, speed, t }
-  const [lang, setLang] = useState(() => localStorage.getItem('dor-voice') || 'en')
   const [askQueue, setAskQueue] = useState([]) // zones passed, to confirm once stopped
   const [stopped, setStopped] = useState(false)
   const [ending, setEnding] = useState(false)
@@ -148,7 +149,7 @@ export default function RideMode({ zones: liveZones, demo = false, onExit }) {
       const d = distanceM(fix.lat, fix.lng, z.lat, z.lng)
       if (d <= ALERT_M && !alerted.current.has(z.id)) {
         alerted.current.add(z.id)
-        playClip(audio.current, z.type, lang)
+        playClip(audio.current, z.type, VOICE_FOR[lang])
         navigator.vibrate?.(BUZZ[z.type])
       } else if (d <= CLOSE_M && alerted.current.has(z.id) && !closeBuzzed.current.has(z.id)) {
         closeBuzzed.current.add(z.id)
@@ -175,11 +176,6 @@ export default function RideMode({ zones: liveZones, demo = false, onExit }) {
     setAskQueue((q) => q.filter((z) => z.id !== zone.id))
   }
 
-  function chooseLang(l) {
-    setLang(l)
-    localStorage.setItem('dor-voice', l)
-  }
-
   function startHold() {
     setHolding(true)
     holdTimer.current = setTimeout(() => { navigator.vibrate?.(80); setEnding(true) }, HOLD_MS)
@@ -197,56 +193,57 @@ export default function RideMode({ zones: liveZones, demo = false, onExit }) {
   return (
     <div className="ride">
       <div className="ride-top">
-        <span>{demo ? 'Demo ride · sped up' : 'Ride mode'}</span>
-        <div className="lang" role="group" aria-label="Voice language">
-          <button className={lang === 'en' ? 'on' : ''} onClick={() => chooseLang('en')}>EN</button>
-          <button className={lang === 'hi' ? 'on' : ''} onClick={() => chooseLang('hi')}>हिं</button>
+        <span>{demo ? t.demoRideTitle : t.rideMode}</span>
+        <div className="lang" role="group" aria-label="Language">
+          {LANGS.map((l) => (
+            <button key={l.id} className={lang === l.id ? 'on' : ''} onClick={() => onLang(l.id)}>{l.label}</button>
+          ))}
         </div>
       </div>
 
       {urgent ? (
         <div className={`ride-alert ${urgent.type}${close ? ' close' : ''}`} role="alert">
-          {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>MANJA ON ROAD</strong></> : <><Icon name="kite" className="big-icon" /><strong>KITES FLYING</strong></>}
+          {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>{t.alertManja}</strong></> : <><Icon name="kite" className="big-icon" /><strong>{t.alertKite}</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
           <span className="dist-bar" aria-hidden><span style={{ width: `${Math.min(100, (urgent.d / ALERT_M) * 100)}%` }} /></span>
-          <span className="say">{urgent.type === 'string' ? 'Slow down now, cover your neck' : 'Slow down, cover your neck'}</span>
+          <span className="say">{urgent.type === 'string' ? t.sayManja : t.sayKite}</span>
         </div>
       ) : (
         gpsError ? (
           <div className="ride-alert gps-lost" role="alert">
-            <strong>{gpsError === 'blocked' ? 'LOCATION OFF' : 'GPS LOST'}</strong>
+            <strong>{gpsError === 'blocked' ? t.locationOff : t.gpsLost}</strong>
             <span className="say">
-              {gpsError === 'blocked' ? 'Allow location for this site, then start the ride again.' : 'Alerts paused. Move to open sky.'}
+              {gpsError === 'blocked' ? t.locationOffSay : t.gpsLostSay}
             </span>
           </div>
         ) : (
           <div className="calm">
-            <div className="live"><span className="live-dot" /> Listening for zones</div>
-            <p className="calm-main">No reports nearby</p>
+            <div className="live"><span className="live-dot" /> {t.listening}</div>
+            <p className="calm-main">{t.noNearby}</p>
             {nearest && (headsUp ? (
               <p className={`calm-sub heads-up ${headsUp}`}>
-                <Icon name={headsUp} /> {headsUp === 'string' ? 'Manja' : 'Kites'} ahead: {formatKm(nearest)}
+                <Icon name={headsUp} /> {headsUp === 'string' ? t.manjaAhead(formatKm(nearest)) : t.kitesAhead(formatKm(nearest))}
               </p>
             ) : (
-              <p className="calm-sub">Nearest zone ahead: {formatKm(nearest)}</p>
+              <p className="calm-sub">{t.nearestAhead(formatKm(nearest))}</p>
             ))}
-            <p className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? '● GPS OK' : '● Searching for GPS…'}</p>
-            {zones.some((z) => z.demo) && <span className="demo-badge">Demo data</span>}
+            <p className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? t.gpsOk : t.gpsSearching}</p>
+            {zones.some((z) => z.demo) && <span className="demo-badge">{t.demoData}</span>}
           </div>
         )
       )}
 
       {asking ? (
         <div className="ask">
-          <p>{asking.type === 'string' ? 'Manja still on the road?' : 'Still kites here?'}</p>
+          <p>{asking.type === 'string' ? t.askManja : t.askKite}</p>
           <div className="ask-buttons">
-            <button onClick={() => answer(asking, 'active')}>Yes</button>
-            <button onClick={() => answer(asking, 'cleared')}>Cleared</button>
+            <button onClick={() => answer(asking, 'active')}>{t.yes}</button>
+            <button onClick={() => answer(asking, 'cleared')}>{t.cleared}</button>
           </div>
-          <button className="skip" onClick={() => setAskQueue((q) => q.slice(1))}>Skip</button>
+          <button className="skip" onClick={() => setAskQueue((q) => q.slice(1))}>{t.skip}</button>
         </div>
       ) : (
-        <p className="ride-note">Keep your eyes on the road. Alerts are spoken.</p>
+        <p className="ride-note">{t.eyesOnRoad}</p>
       )}
 
       <button
@@ -257,7 +254,7 @@ export default function RideMode({ zones: liveZones, demo = false, onExit }) {
         onContextMenu={(e) => e.preventDefault()}
       >
         <span className="hold-fill" />
-        <span className="end-label">Hold to end ride</span>
+        <span className="end-label">{t.holdToEnd}</span>
       </button>
     </div>
   )

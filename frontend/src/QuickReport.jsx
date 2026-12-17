@@ -3,14 +3,13 @@ import { sendReport, uploadPhoto } from './api.js'
 import { Icon } from './icons.jsx'
 
 const UNDO_MS = 5000
-const NAMES = { kite: 'Kites flying', string: 'Manja on road' }
 
 /**
  * One-tap reporting at the rider's location. The report waits 5 s so it can be undone,
  * and a photo can be added in that time.
- * @param {{ position: [number, number] | null, onSent: (zone: object, merged: boolean) => void, onMessage: (text: string) => void }} props
+ * @param {{ t: object, position: [number, number] | null, onSent: (zone: object, merged: boolean) => void, onMessage: (text: string) => void }} props
  */
-export default function QuickReport({ position, onSent, onMessage }) {
+export default function QuickReport({ t, position, onSent, onMessage }) {
   const [pending, setPending] = useState(null) // { type, lat, lng }
   const [busy, setBusy] = useState(false)
   const timer = useRef(null)
@@ -26,7 +25,7 @@ export default function QuickReport({ position, onSent, onMessage }) {
       const { zone, merged } = await sendReport({ ...report, photoKey })
       onSent(zone, merged)
     } catch (err) {
-      onMessage(err.message)
+      onMessage(t[err.message] || t.reportFailed)
     } finally {
       setPending(null)
       setBusy(false)
@@ -35,7 +34,7 @@ export default function QuickReport({ position, onSent, onMessage }) {
 
   function start(type) {
     if (!position) {
-      onMessage('Turn on location first, so the report lands in the right place.')
+      onMessage(t.needLocation)
       return
     }
     const report = { type, lat: position[1], lng: position[0] }
@@ -57,10 +56,10 @@ export default function QuickReport({ position, onSent, onMessage }) {
     <>
       <div className="report-row">
         <button className="secondary kite" disabled={!!pending} onClick={() => start('kite')}>
-          <Icon name="kite" /> Kites here
+          <Icon name="kite" /> {t.kitesHere}
         </button>
         <button className="secondary string" disabled={!!pending} onClick={() => start('string')}>
-          <Icon name="string" /> Manja here
+          <Icon name="string" /> {t.manjaHere}
         </button>
       </div>
       <input
@@ -75,13 +74,13 @@ export default function QuickReport({ position, onSent, onMessage }) {
       {pending && (
         <div className={`pending ${pending.type}`} role="status">
           <span className="pending-text">
-            {busy ? 'Sending…' : <>{NAMES[pending.type]} reported here</>}
+            {busy ? t.sending : t.reportedHere(t[pending.type])}
             {!busy && <span className="countdown" />}
           </span>
           {!busy && (
             <span className="pending-actions">
-              <button onClick={pickPhoto}><Icon name="camera" /> Photo</button>
-              <button onClick={undo}>Undo</button>
+              <button onClick={pickPhoto}><Icon name="camera" /> {t.photo}</button>
+              <button onClick={undo}>{t.undo}</button>
             </span>
           )}
         </div>

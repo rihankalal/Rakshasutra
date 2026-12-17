@@ -5,6 +5,7 @@ import { fetchZones } from './api.js'
 import { ICONS, Icon } from './icons.jsx'
 import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
+import { LANGS, STRINGS, saveLang, savedLang, timeAgo } from './strings.js'
 import { NEAR_M, distanceM, fillColor, fillOpacity, freshness, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const PUNE = [73.8567, 18.5204]
@@ -12,15 +13,18 @@ const REFRESH_MS = 30000
 const STYLE_URL =
   'https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Monochrome/descriptor' +
   `?key=${import.meta.env.VITE_LOCATION_API_KEY}&color-scheme=Light`
-const NAMES = { kite: 'Kites flying', string: 'Manja on road' }
 // ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
 const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
 const DEMO_POS = DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null
 
-function minutesAgo(ts) {
-  const m = Math.round((Date.now() / 1000 - ts) / 60)
-  if (m < 1) return 'just now'
-  return m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`
+/** Last zones seen online, minus any that have expired since. */
+function cachedZones() {
+  try {
+    const now = Date.now() / 1000
+    return JSON.parse(localStorage.getItem('dor-zones') || '[]').filter((z) => z.expires_at > now)
+  } catch {
+    return []
+  }
 }
 
 function formatDistance(m) {
@@ -36,7 +40,7 @@ function topHazard(zones, position) {
   return withD.find((z) => z.type === 'string' && z.d <= 500) || withD[0] || null
 }
 
-function popupContent(z) {
+function popupContent(z, t) {
   const body = document.createElement('div')
   body.className = 'popup'
   if (z.photo_url) {
@@ -47,13 +51,13 @@ function popupContent(z) {
     body.append(img)
   }
   const title = document.createElement('strong')
-  title.textContent = NAMES[z.type]
+  title.textContent = t[z.type]
   const meta = document.createElement('span')
-  meta.textContent = `Last report ${minutesAgo(z.updated_at)} · ${z.count} report${z.count > 1 ? 's' : ''}`
+  meta.textContent = t.lastReport(timeAgo(t, z.updated_at), z.count)
   body.append(title, meta)
   if (z.demo) {
     const demo = document.createElement('em')
-    demo.textContent = 'Demo data'
+    demo.textContent = t.demoData
     body.append(demo)
   }
   return body
@@ -64,13 +68,20 @@ export default function App() {
   const map = useRef(null)
   const labels = useRef([])
   const geo = useRef(null)
-  const [zones, setZones] = useState([])
+  const [zones, setZones] = useState(cachedZones)
   const [offline, setOffline] = useState(false)
   const [position, setPosition] = useState(DEMO_POS)
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
   const [riding, setRiding] = useState(null) // null, 'live' or 'demo'
   const [toast, setToast] = useState('')
+  const [lang, setLang] = useState(savedLang)
+  const t = STRINGS[lang]
+
+  function chooseLang(l) {
+    setLang(l)
+    saveLang(l)
+  }
   const toastTimer = useRef(null)
 
   function showToast(text) {
@@ -81,7 +92,7 @@ export default function App() {
 
   function onReportSent(zone, merged) {
     setZones((list) => [...list.filter((z) => z.id !== zone.id), zone])
-    showToast(merged ? `Added to a zone · ${zone.count} reports · expires in 3 h` : 'Zone added · expires in 3 h')
+    showToast(merged ? t.merged(zone.count) : t.zoneAdded)
   }
 
   // Map setup
@@ -95,9 +106,7 @@ export default function App() {
     })
     m.addControl(geo.current, 'top-right')
     geo.current.on('geolocate', (p) => { setGpsError(''); setPosition([p.coords.longitude, p.coords.latitude]) })
-    geo.current.on('error', (e) => setGpsError(e.code === 1
-      ? 'Location is blocked. Allow it in your browser settings, then retry.'
-      : 'Could not get your location. Retry in the open sky.'))
+    geo.current.on('error', (e) => setGpsError(e.code === 1 ? 'gpsBlocked' : 'gpsFailed'))
     m.on('load', () => {
       m.addSource('zones', { type: 'geojson', data: zonesToGeoJSON([]) })
       m.addLayer({
@@ -129,7 +138,12 @@ export default function App() {
     let alive = true
     const load = () =>
       fetchZones()
-        .then((z) => alive && (setZones(z), setOffline(false)))
+        .then((z) => {
+          if (!alive) return
+          setZones(z)
+          setOffline(false)
+          localStorage.setItem('dor-zones', JSON.stringify(z))
+        })
         .catch(() => alive && setOffline(true))
     load()
     const timer = setInterval(load, REFRESH_MS)
@@ -146,25 +160,25 @@ export default function App() {
       el.className = `zone-label ${z.type}${z.type === 'string' || z.count >= 4 ? ' hot' : ''}`
       el.style.opacity = String(0.55 + 0.45 * freshness(z))
       el.innerHTML = ICONS[z.type] + (z.type === 'kite' ? `<span>${Number(z.count)}</span>` : '')
-      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setDOMContent(popupContent(z))
+      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setDOMContent(popupContent(z, t))
       return new maplibregl.Marker({ element: el }).setLngLat([z.lng, z.lat]).setPopup(popup).addTo(map.current)
     })
-  }, [zones, mapReady])
+  }, [zones, mapReady, t])
 
   const hasDemo = zones.some((z) => z.demo)
   const hazard = position ? topHazard(zones, position) : null
 
   let status
   if (gpsError) {
-    status = <span className="status-text">{gpsError}</span>
+    status = <span className="status-text">{t[gpsError]}</span>
   } else if (!position) {
-    status = <span className="status-text">{zones.length} active zones in Pune · finding you…</span>
+    status = <span className="status-text">{t.findingYou(zones.length)}</span>
   } else if (!hazard) {
-    status = <span className="status-text calm"><Icon name="check" /> No reports within 2 km</span>
+    status = <span className="status-text calm"><Icon name="check" /> {t.noneNear}</span>
   } else {
     status = (
       <span className={`status-text hazard ${hazard.type}`}>
-        <Icon name={hazard.type} /> {NAMES[hazard.type]} · {formatDistance(hazard.d)} away
+        <Icon name={hazard.type} /> {t.away(t[hazard.type], formatDistance(hazard.d))}
       </span>
     )
   }
@@ -174,29 +188,36 @@ export default function App() {
       <div ref={mapEl} className="map" />
       <header className="topbar">
         <span className="brand"><Icon name="kite" /> Dor Alert</span>
-        {hasDemo && <span className="pill">Demo data</span>}
+        <span className="top-right">
+          {hasDemo && <span className="pill">{t.demo}</span>}
+          <span className="lang-switch" role="group" aria-label="Language">
+            {LANGS.map((l) => (
+              <button key={l.id} className={lang === l.id ? 'on' : ''} onClick={() => chooseLang(l.id)}>{l.label}</button>
+            ))}
+          </span>
+        </span>
       </header>
-      {offline && <div className="notice">No internet, showing last known zones</div>}
+      {offline && <div className="notice">{t.offline}</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
       <footer className="sheet">
         <div className="status">
           {status}
-          {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>Retry</button>}
+          {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>{t.retry}</button>}
         </div>
         <button className="ride-btn" onClick={() => setRiding('live')}>
-          <Icon name="ride" /> Start ride
+          <Icon name="ride" /> {t.startRide}
         </button>
-        <QuickReport position={position} onSent={onReportSent} onMessage={showToast} />
+        <QuickReport t={t} position={position} onSent={onReportSent} onMessage={showToast} />
         <div className="legend">
-          <span className="kite"><Icon name="kite" /> Kites flying</span>
-          <span className="string"><Icon name="string" /> Manja on road</span>
-          <span>Faded = older report</span>
+          <span className="kite"><Icon name="kite" /> {t.kite}</span>
+          <span className="string"><Icon name="string" /> {t.string}</span>
+          <span>{t.faded}</span>
         </div>
         <button className="demo-ride" onClick={() => setRiding('demo')}>
-          ▶ Try a 1-minute demo ride (no GPS needed)
+          {t.demoRide}
         </button>
       </footer>
-      {riding && <RideMode zones={zones} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
+      {riding && <RideMode zones={zones} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
   )
 }

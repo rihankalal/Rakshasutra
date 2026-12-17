@@ -16,7 +16,7 @@ export async function fetchZones() {
   return (await res.json()).zones
 }
 
-/** Sends a report. Resolves to { zone, merged }; rejects with a message fit to show the rider. */
+/** Sends a report. Resolves to { zone, merged }; rejects with a key from strings.js (noInternet, tooSoon, reportFailed). */
 export async function sendReport({ lat, lng, type, photoKey }) {
   let res
   try {
@@ -26,10 +26,11 @@ export async function sendReport({ lat, lng, type, photoKey }) {
       body: JSON.stringify({ lat, lng, type, device_id: deviceId(), photo_key: photoKey }),
     })
   } catch {
-    throw new Error('No internet. Try again in a moment.')
+    throw new Error('noInternet')
   }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Report failed (${res.status})`)
+  if (res.status === 429) throw new Error('tooSoon')
+  if (!res.ok) throw new Error('reportFailed', { cause: data.error })
   return data
 }
 
@@ -67,6 +68,6 @@ export async function uploadPhoto(file) {
     if (!up.ok) throw new Error()
     return key
   } catch {
-    throw new Error('Photo upload failed. Send without it, or try again.')
+    throw new Error('photoFailed')
   }
 }

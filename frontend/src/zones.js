@@ -13,9 +13,9 @@ export function distanceM(lat1, lng1, lat2, lng2) {
 
 const ZONE_LIFE_S = 3 * 60 * 60
 
-/** 1 for a report just now, falling to 0 when the zone is about to expire. */
+/** 1 for a zone with its full 3 h ahead of it, falling to 0 as it is about to expire. */
 export function freshness(zone) {
-  return Math.max(0, Math.min(1, 1 - (Date.now() / 1000 - zone.updated_at) / ZONE_LIFE_S))
+  return Math.max(0, Math.min(1, (zone.expires_at - Date.now() / 1000) / ZONE_LIFE_S))
 }
 
 export function zonesToGeoJSON(zones) {

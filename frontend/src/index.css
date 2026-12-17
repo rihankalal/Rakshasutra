@@ -169,3 +169,9 @@ button { font-family: inherit; }
   width: 100%; margin-top: 8px; padding: 8px; border: 0; border-radius: 10px;
   background: #f3f4f6; color: #374151; font-size: 14px; font-weight: 600; cursor: pointer;
 }
+
+.top-right { display: flex; align-items: center; gap: 6px; }
+.lang-switch { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+.lang-switch button { border: 0; background: none; padding: 4px 7px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.lang-switch button.on { background: #111827; color: #fff; }
+.ride-alert strong { overflow-wrap: anywhere; }

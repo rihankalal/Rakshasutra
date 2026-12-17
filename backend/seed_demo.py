@@ -1,10 +1,12 @@
 """Put sample kite zones in the table for the demo. Every zone is marked demo=True.
 
+Ids are fixed (demo-0 ... demo-4), so running it again resets the same zones
+(counts, votes, expiry) instead of adding duplicates.
+
 Usage: python seed_demo.py <table-name> [hours-to-live]
 """
 import sys
 import time
-import uuid
 from decimal import Decimal
 
 import boto3
@@ -22,9 +24,9 @@ ZONES = [
 def main(table_name: str, hours: float) -> None:
     table = boto3.resource("dynamodb", region_name="ap-south-1").Table(table_name)
     now = int(time.time())
-    for kind, lat, lng, count in ZONES:
+    for i, (kind, lat, lng, count) in enumerate(ZONES):
         table.put_item(Item={
-            "id": uuid.uuid4().hex[:12], "type": kind, "lat": Decimal(lat), "lng": Decimal(lng),
+            "id": f"demo-{i}", "type": kind, "lat": Decimal(lat), "lng": Decimal(lng),
             "count": count, "cleared": 0, "reporters": {}, "voters": {}, "demo": True,
             "updated_at": now, "expires_at": now + int(hours * 3600),
         })
