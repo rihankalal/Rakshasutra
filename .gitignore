@@ -1,0 +1,36 @@
+# --- AWS secrets: never commit these ---
+*accessKeys*.csv
+*credentials*.csv
+*_credentials.csv
+*.pem
+.aws/
+credentials
+samconfig.toml
+samconfig.yaml
+
+# --- SAM build output ---
+.aws-sam/
+
+# --- Environment files ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# --- Node ---
+node_modules/
+
+# --- Scratch / practice projects (not part of the real app) ---
+scratch/
+
+# --- OS / editor junk ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
