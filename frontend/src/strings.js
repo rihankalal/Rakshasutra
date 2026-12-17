@@ -1,4 +1,4 @@
-// Screen text in English, Hindi and Marathi. Marathi clips are read by the Polly voice Kajal (see make_voices.py).
+// Screen text in English, Hindi and Marathi. Marathi alerts are a local rider's own recordings.
 
 export const LANGS = [
   { id: 'en', label: 'EN' },
