@@ -1,4 +1,4 @@
-// Screen text in English, Hindi and Marathi. Marathi uses the Hindi voice clips (Polly has no Marathi voice).
+// Screen text in English, Hindi and Marathi. Marathi clips are read by the Polly voice Kajal (see make_voices.py).
 
 export const LANGS = [
   { id: 'en', label: 'EN' },
@@ -6,7 +6,7 @@ export const LANGS = [
   { id: 'mr', label: 'मराठी' },
 ]
 
-export const VOICE_FOR = { en: 'en', hi: 'hi', mr: 'hi' }
+export const VOICE_FOR = { en: 'en', hi: 'hi', mr: 'mr' }
 
 const en = {
   whereTo: 'Where to? e.g. FC Road',

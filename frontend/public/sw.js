@@ -1,8 +1,8 @@
 // Offline support: the app, voice clips and recently seen map tiles keep working
 // on a weak or lost connection. Zones are cached by the app itself (localStorage).
-const CACHE = 'dor-alert-v1'
+const CACHE = 'dor-alert-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png',
-  '/voice/kite-en.mp3', '/voice/kite-hi.mp3', '/voice/string-en.mp3', '/voice/string-hi.mp3']
+  '/voice/kite-en.mp3', '/voice/kite-hi.mp3', '/voice/kite-mr.mp3', '/voice/string-en.mp3', '/voice/string-hi.mp3', '/voice/string-mr.mp3']
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))

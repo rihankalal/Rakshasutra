@@ -15,6 +15,10 @@ LINES = {
     "string-en": ("en-IN", "Manja string on the road ahead, within 300 metres. Slow down now, cover your neck."),
     "kite-hi": ("hi-IN", "आगे 300 मीटर के अंदर पतंगें उड़ रही हैं। धीरे चलें, गर्दन ढक लें।"),
     "string-hi": ("hi-IN", "आगे 300 मीटर के अंदर सड़क पर मांजा है! तुरंत गाड़ी धीमी करें, गर्दन ढक लें।"),
+    # Polly has no Marathi voice yet: Kajal reads the Marathi text with her Hindi voice (same script).
+    # To use a human recording instead, replace frontend/public/voice/*-mr.mp3 with your own files.
+    "kite-mr": ("hi-IN", "पुढे 300 मीटरच्या आत पतंग उडत आहेत. वेग कमी करा, मान झाका."),
+    "string-mr": ("hi-IN", "पुढे 300 मीटरच्या आत रस्त्यावर मांजा आहे! लगेच वेग कमी करा, मान झाका."),
 }
 
 
