@@ -9,7 +9,9 @@ Set-Location $PSScriptRoot
 npm run build 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Build failed. Run npm run build to see why.' }
 $ErrorActionPreference = 'Stop'
-Compress-Archive -Path dist\* -DestinationPath $Zip -Force
+# tar.exe writes forward-slash paths; PowerShell 5 Compress-Archive writes backslashes, which break assets/ on Amplify
+Remove-Item $Zip -ErrorAction SilentlyContinue
+tar.exe -a -c -f $Zip -C dist (Get-ChildItem dist).Name
 
 $dep = aws amplify create-deployment --region $Region --app-id $AppId --branch-name $Branch --output json | ConvertFrom-Json
 Invoke-WebRequest -UseBasicParsing -Uri $dep.zipUploadUrl -Method Put -InFile $Zip -ContentType 'application/zip' | Out-Null
