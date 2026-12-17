@@ -154,3 +154,44 @@ test('opens offline with the last zones it saw', async ({ page, context }) => {
   await expect(page.locator('.notice')).toContainText('No internet')
   await expect(page.locator('.status')).toContainText('Kites flying · 720 m away')
 })
+
+test('where to: search a place in Pune, draw the route, count zones on it', async ({ page }) => {
+  await fakeApi(page)
+  let searched
+  await page.route(/places\.geo.*search-text/, (r) => {
+    searched = r.request().postDataJSON()
+    r.fulfill({ json: { ResultItems: [{ PlaceId: 'p1', Title: 'Swargate, Pune, Maharashtra, India', Position: [73.8553, 18.5010], Address: { Label: 'Swargate, Pune' } }] } })
+  })
+  // straight south down Shivaji Road, past both zones
+  await page.route(/routes\.geo/, (r) => r.fulfill({ json: { Routes: [{
+    Summary: { Distance: 3300, Duration: 540 },
+    Legs: [{ Geometry: { LineString: [[73.8553, 18.5310], [73.8553, 18.5010]] } }],
+  }] } }))
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('away')
+  await page.getByRole('searchbox').fill('Swargate')
+  await page.getByRole('button', { name: 'Go' }).click()
+  expect(searched.Filter.BoundingBox).toBeDefined() // limited to Pune
+  await page.getByRole('button', { name: /Swargate/ }).click()
+  const card = page.locator('.route-card')
+  await expect(card).toContainText('To Swargate · 9 min · 3.3 km')
+  await expect(card).toContainText('On your route: 1 manja, 1 kite zone')
+  await expect(card).toHaveClass(/string/)
+  await page.getByRole('button', { name: 'Clear route' }).click()
+  await expect(card).toHaveCount(0)
+})
+
+test('route with no zones on it says so', async ({ page }) => {
+  await fakeApi(page)
+  await page.route(/places\.geo.*search-text/, (r) => r.fulfill({ json: { ResultItems: [
+    { PlaceId: 'p2', Title: 'Shivajinagar', Position: [73.8470, 18.5310] }] } }))
+  await page.route(/routes\.geo/, (r) => r.fulfill({ json: { Routes: [{
+    Summary: { Distance: 900, Duration: 120 }, Legs: [{ Geometry: { LineString: [[73.8553, 18.5310], [73.8470, 18.5310]] } }],
+  }] } }))
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('away')
+  await page.getByRole('searchbox').fill('Shivajinagar')
+  await page.getByRole('button', { name: 'Go' }).click()
+  await page.getByRole('button', { name: /Shivajinagar/ }).click()
+  await expect(page.locator('.route-card')).toContainText('No reports on your route')
+})

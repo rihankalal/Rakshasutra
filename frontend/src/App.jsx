@@ -5,6 +5,8 @@ import { fetchZones } from './api.js'
 import { ICONS, Icon } from './icons.jsx'
 import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
+import RouteSearch from './RouteSearch.jsx'
+import { getRoute, zonesOnRoute } from './route.js'
 import { LANGS, STRINGS, saveLang, savedLang, timeAgo } from './strings.js'
 import { NEAR_M, distanceM, fillColor, fillOpacity, freshness, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
@@ -76,6 +78,8 @@ export default function App() {
   const [riding, setRiding] = useState(null) // null, 'live' or 'demo'
   const [toast, setToast] = useState('')
   const [lang, setLang] = useState(savedLang)
+  const [route, setRoute] = useState(null) // { place, line, metres, seconds }
+  const destPin = useRef(null)
   const t = STRINGS[lang]
 
   function chooseLang(l) {
@@ -106,6 +110,16 @@ export default function App() {
     )
   }, [])
 
+  async function planRoute(place) {
+    const from = DEMO_POS ?? position
+    if (!from) return showToast(t.needLocation)
+    try {
+      setRoute({ place, ...(await getRoute(from, [place.lng, place.lat])) })
+    } catch (err) {
+      showToast(t[err.message] || t.routeFailed)
+    }
+  }
+
   // Map setup
   useEffect(() => {
     const m = new maplibregl.Map({ container: mapEl.current, style: STYLE_URL, center: PUNE, zoom: 12.5 })
@@ -131,6 +145,17 @@ export default function App() {
           'circle-stroke-width': ['case', ['==', ['get', 'type'], 'string'], 2.5, 1.5],
         },
       })
+      m.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addLayer({
+        id: 'route-casing', type: 'line', source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 9 },
+      }, 'zones')
+      m.addLayer({
+        id: 'route', type: 'line', source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#2563eb', 'line-width': 5 },
+      }, 'zones')
       setMapReady(true)
       if (DEMO_POS) {
         m.jumpTo({ center: DEMO_POS, zoom: 14.5 })
@@ -176,7 +201,26 @@ export default function App() {
     })
   }, [zones, mapReady, t])
 
+  // Draw the route and fit it on screen
+  useEffect(() => {
+    if (!mapReady) return
+    const line = route?.line ?? []
+    map.current.getSource('route').setData({
+      type: 'FeatureCollection',
+      features: line.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } }] : [],
+    })
+    destPin.current?.remove()
+    destPin.current = null
+    if (line.length > 1) {
+      destPin.current = new maplibregl.Marker({ color: '#2563eb' }).setLngLat(line[line.length - 1]).addTo(map.current)
+      const bounds = line.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(line[0], line[0]))
+      map.current.fitBounds(bounds, { padding: { top: 120, bottom: 380, left: 40, right: 40 }, maxZoom: 16 })
+    }
+  }, [route, mapReady])
+
   const hasDemo = zones.some((z) => z.demo)
+  const onRoute = route ? zonesOnRoute(zones, route.line) : []
+  const routeManja = onRoute.filter((z) => z.type === 'string').length
   const hazard = position ? topHazard(zones, position) : null
 
   let status
@@ -208,6 +252,7 @@ export default function App() {
           </span>
         </span>
       </header>
+      <RouteSearch t={t} onPick={planRoute} onMessage={showToast} />
       {offline && <div className="notice">{t.offline}</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
       <footer className="sheet">
@@ -215,6 +260,19 @@ export default function App() {
           {status}
           {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>{t.retry}</button>}
         </div>
+        {route && (
+          <div className={`route-card${routeManja ? ' string' : onRoute.length ? ' kite' : ''}`}>
+            <div>
+              <p className="route-to">{t.routeTo(route.place.title, Math.max(1, Math.round(route.seconds / 60)), (route.metres / 1000).toFixed(1))}</p>
+              <p className="route-zones">
+                {onRoute.length
+                  ? t.onRoute(routeManja, onRoute.length - routeManja)
+                  : <><Icon name="check" /> {t.routeClear}</>}
+              </p>
+            </div>
+            <button className="route-clear" aria-label={t.clearRoute} onClick={() => setRoute(null)}>✕</button>
+          </div>
+        )}
         <button className="ride-btn" onClick={() => setRiding('live')}>
           <Icon name="ride" /> {t.startRide}
         </button>

@@ -9,6 +9,14 @@ export const LANGS = [
 export const VOICE_FOR = { en: 'en', hi: 'hi', mr: 'hi' }
 
 const en = {
+  whereTo: 'Where to? e.g. FC Road',
+  go: 'Go',
+  noPlaces: 'No place found in Pune. Try another name.',
+  routeFailed: 'Could not find a route. Try again.',
+  routeTo: (place, min, km) => `To ${place} · ${min} min · ${km} km`,
+  routeClear: 'No reports on your route',
+  onRoute: (m, k) => 'On your route: ' + [m && `${m} manja`, k && `${k} kite zone${k > 1 ? 's' : ''}`].filter(Boolean).join(', '),
+  clearRoute: 'Clear route',
   demo: 'Demo',
   kite: 'Kites flying',
   string: 'Manja on road',
@@ -68,6 +76,14 @@ const en = {
 }
 
 const hi = {
+  whereTo: 'कहाँ जाना है? जैसे FC Road',
+  go: 'चलें',
+  noPlaces: 'पुणे में यह जगह नहीं मिली। कोई और नाम आज़माएँ।',
+  routeFailed: 'रास्ता नहीं मिला। दोबारा कोशिश करें।',
+  routeTo: (place, min, km) => `${place} तक · ${min} मिनट · ${km} किमी`,
+  routeClear: 'आपके रास्ते पर कोई रिपोर्ट नहीं',
+  onRoute: (m, k) => 'आपके रास्ते पर: ' + [m && `${m} मांजा`, k && `${k} पतंग ज़ोन`].filter(Boolean).join(', '),
+  clearRoute: 'रास्ता हटाएँ',
   demo: 'डेमो',
   kite: 'पतंगें उड़ रही हैं',
   string: 'सड़क पर मांजा',
@@ -126,6 +142,14 @@ const hi = {
 }
 
 const mr = {
+  whereTo: 'कुठे जायचे? उदा. FC Road',
+  go: 'चला',
+  noPlaces: 'पुण्यात ही जागा सापडली नाही. दुसरे नाव वापरून पाहा.',
+  routeFailed: 'रस्ता सापडला नाही. पुन्हा प्रयत्न करा.',
+  routeTo: (place, min, km) => `${place} पर्यंत · ${min} मिनिटे · ${km} किमी`,
+  routeClear: 'तुमच्या रस्त्यावर एकही रिपोर्ट नाही',
+  onRoute: (m, k) => 'तुमच्या रस्त्यावर: ' + [m && `${m} मांजा`, k && `${k} पतंग झोन`].filter(Boolean).join(', '),
+  clearRoute: 'रस्ता काढा',
   demo: 'डेमो',
   kite: 'पतंग उडत आहेत',
   string: 'रस्त्यावर मांजा',

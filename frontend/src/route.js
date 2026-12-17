@@ -1,0 +1,75 @@
+// A-to-B in Pune: place search and scooter routes from Amazon Location Service (Places + Routes v2),
+// called straight from the browser with the same restricted API key as the map.
+
+const KEY = import.meta.env.VITE_LOCATION_API_KEY
+const PLACES_URL = `https://places.geo.ap-south-1.amazonaws.com/v2/search-text?key=${KEY}`
+const ROUTES_URL = `https://routes.geo.ap-south-1.amazonaws.com/v2/routes?key=${KEY}`
+const PUNE_BOX = [73.6, 18.35, 74.1, 18.75] // west, south, east, north: Pune and PCMC
+export const ON_ROUTE_M = 100 // a zone this close to the route line counts as "on your route"
+
+async function post(url, body) {
+  let res
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  } catch {
+    throw new Error('noInternet')
+  }
+  if (!res.ok) throw new Error('routeFailed')
+  return res.json()
+}
+
+/** Up to 5 places in Pune matching the text: [{ id, title, address, lng, lat }] */
+export async function searchPlaces(text) {
+  const data = await post(PLACES_URL, {
+    QueryText: text,
+    Filter: { BoundingBox: PUNE_BOX },
+    MaxResults: 5,
+    Language: 'en',
+  })
+  return (data.ResultItems || [])
+    .filter((p) => p.Position)
+    .map((p) => ({
+      id: p.PlaceId,
+      title: p.Title.replace(/, Pune.*$/, ''),
+      address: p.Address?.Label ?? '',
+      lng: p.Position[0],
+      lat: p.Position[1],
+    }))
+}
+
+/** The fastest scooter route: { line: [[lng, lat], ...], metres, seconds } */
+export async function getRoute(from, to) {
+  const data = await post(ROUTES_URL, {
+    Origin: from,
+    Destination: to,
+    TravelMode: 'Scooter',
+    LegGeometryFormat: 'Simple',
+  })
+  const route = data.Routes?.[0]
+  if (!route) throw new Error('routeFailed')
+  return {
+    line: route.Legs.flatMap((leg) => leg.Geometry?.LineString ?? []),
+    metres: route.Summary.Distance,
+    seconds: route.Summary.Duration,
+  }
+}
+
+/** Shortest distance in metres from a point to a line of [lng, lat] points (flat-earth, fine within a city). */
+export function distanceToLineM(lng, lat, line) {
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180)
+  const ky = 110540
+  let best = Infinity
+  for (let i = 1; i < line.length; i++) {
+    const ax = (line[i - 1][0] - lng) * kx, ay = (line[i - 1][1] - lat) * ky
+    const bx = (line[i][0] - lng) * kx, by = (line[i][1] - lat) * ky
+    const dx = bx - ax, dy = by - ay
+    const len2 = dx * dx + dy * dy
+    const s = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0
+    best = Math.min(best, Math.hypot(ax + s * dx, ay + s * dy))
+  }
+  return best
+}
+
+export function zonesOnRoute(zones, line) {
+  return zones.filter((z) => distanceToLineM(z.lng, z.lat, line) <= ON_ROUTE_M)
+}
