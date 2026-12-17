@@ -210,7 +210,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   return (
     <div className="ride">
       <div className="ride-top">
-        <span>{demo ? t.demoRideTitle : t.rideMode}</span>
+        <span>{ending ? t.rideEnded : demo ? t.demoRideTitle : t.rideMode}</span>
         <div className="lang" role="group" aria-label="Language">
           {LANGS.map((l) => (
             <button key={l.id} className={lang === l.id ? 'on' : ''} onClick={() => onLang(l.id)}>{l.label}</button>
@@ -270,7 +270,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
         <p className="ride-note">{t.eyesOnRoad}</p>
       )}
 
-      <button
+      {!ending && <button
         className={`end-ride${holding ? ' holding' : ''}`}
         onPointerDown={startHold}
         onPointerUp={cancelHold}
@@ -279,7 +279,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
       >
         <span className="hold-fill" />
         <span className="end-label">{t.holdToEnd}</span>
-      </button>
+      </button>}
     </div>
   )
 }

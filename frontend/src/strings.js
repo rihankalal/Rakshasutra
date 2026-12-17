@@ -65,6 +65,7 @@ const en = {
   lessInfo: 'Hide legend',
   // Ride mode
   rideMode: 'Ride mode',
+  rideEnded: 'Ride ended',
   demoRideTitle: 'Demo ride · sped up',
   listening: 'Listening for zones',
   noNearby: 'No reports nearby',
@@ -147,6 +148,7 @@ const hi = {
   moreInfo: 'जानकारी दिखाएँ',
   lessInfo: 'जानकारी छिपाएँ',
   rideMode: 'राइड मोड',
+  rideEnded: 'राइड ख़त्म',
   demoRideTitle: 'डेमो राइड · तेज़ रफ़्तार',
   listening: 'ज़ोन पर नज़र रखी जा रही है',
   noNearby: 'आसपास कोई रिपोर्ट नहीं',
@@ -229,6 +231,7 @@ const mr = {
   moreInfo: 'माहिती दाखवा',
   lessInfo: 'माहिती लपवा',
   rideMode: 'राइड मोड',
+  rideEnded: 'राइड संपली',
   demoRideTitle: 'डेमो राइड · वेगवान',
   listening: 'झोनवर लक्ष ठेवत आहोत',
   noNearby: 'जवळपास एकही रिपोर्ट नाही',
