@@ -1,0 +1,156 @@
+// End-to-end checks of the real app in Edge. The zones API is faked, so tests
+// never touch the live database; GPS is faked with Playwright's geolocation.
+import { expect, test } from '@playwright/test'
+
+const NOW = () => Math.floor(Date.now() / 1000)
+const zone = (id, type, lat, lng, count = 1) =>
+  ({ id, type, lat, lng, count, cleared: 0, updated_at: NOW(), expires_at: NOW() + 3 * 3600 })
+// A kite zone and a manja zone on Shivaji Road, Pune
+const ZONES = [zone('k1', 'kite', 18.5245, 73.8553, 3), zone('m1', 'string', 18.5165, 73.8553, 2)]
+const START = { latitude: 18.5310, longitude: 73.8553 } // 720 m north of the kite zone
+
+async function fakeApi(page, zones = ZONES) {
+  const calls = { reports: [], votes: [] }
+  await page.route(/execute-api.*\/zones$/, (r) => r.fulfill({ json: { zones } }))
+  await page.route(/execute-api.*\/reports$/, (r) => {
+    calls.reports.push(r.request().postDataJSON())
+    r.fulfill({ status: 201, json: { zone: zone('new', 'kite', 18.53, 73.85), merged: false } })
+  })
+  await page.route(/execute-api.*\/vote$/, (r) => {
+    calls.votes.push(r.request().postDataJSON())
+    r.fulfill({ json: { zone: ZONES[0] } })
+  })
+  return calls
+}
+
+test.use({ geolocation: START, permissions: ['geolocation'], viewport: { width: 390, height: 844 } })
+
+test('home shows the nearest hazard and the legend', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Kites flying · 720 m away')
+  await expect(page.locator('.legend')).toContainText('Manja on road')
+})
+
+test('manja nearby is shown first, even if a kite zone is closer', async ({ page, context }) => {
+  await context.setGeolocation({ latitude: 18.5195, longitude: 73.8553 }) // 300 m to manja, 500 m to kites
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Manja on road · 330 m away')
+})
+
+test('no zones nearby says so', async ({ page }) => {
+  await fakeApi(page, [])
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('No reports within 2 km')
+})
+
+test('language switch changes the text and is remembered', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'मरा' }).click()
+  await expect(page.locator('.ride-btn')).toHaveText('राइड सुरू करा')
+  await page.reload()
+  await expect(page.locator('.ride-btn')).toHaveText('राइड सुरू करा')
+  await page.getByRole('button', { name: 'हिं' }).click()
+  await expect(page.locator('.ride-btn')).toHaveText('राइड शुरू करें')
+})
+
+test('a report can be undone and then is never sent', async ({ page }) => {
+  const calls = await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('away')
+  await page.getByRole('button', { name: 'Kites here' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForTimeout(6000)
+  expect(calls.reports).toHaveLength(0)
+})
+
+test('a report is sent after 5 seconds with the rider position', async ({ page }) => {
+  const calls = await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('away')
+  await page.getByRole('button', { name: 'Manja here' }).click()
+  await expect(page.getByText('Zone added')).toBeVisible({ timeout: 8000 })
+  expect(calls.reports).toHaveLength(1)
+  expect(calls.reports[0]).toMatchObject({ type: 'string', lat: START.latitude, lng: START.longitude })
+})
+
+test('live ride: alert at 300 m, stronger at 100 m, clears after passing', async ({ page, context }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  const ride = page.locator('.ride')
+  await expect(ride.locator('.calm')).toContainText('GPS OK')
+  // ride south towards the kite zone at 18.5245; direction is known after 25 m of movement
+  await context.setGeolocation({ latitude: 18.5300, longitude: 73.8553 })
+  await expect(ride.locator('.calm')).toContainText('Nearest zone ahead: 600 m')
+  for (const lat of [18.5290, 18.5280]) {
+    await context.setGeolocation({ latitude: lat, longitude: 73.8553 })
+    await page.waitForTimeout(400)
+  }
+  await expect(ride.locator('.calm')).toContainText('Kites ahead') // heads-up under 500 m
+  await context.setGeolocation({ latitude: 18.5270, longitude: 73.8553 })
+  await expect(ride.locator('.ride-alert.kite')).toContainText('KITES FLYING')
+  await context.setGeolocation({ latitude: 18.5253, longitude: 73.8553 })
+  await expect(ride.locator('.ride-alert.kite.close')).toBeVisible()
+  // ride on past the zone
+  for (const lat of [18.5235, 18.5220]) {
+    await context.setGeolocation({ latitude: lat, longitude: 73.8553 })
+    await page.waitForTimeout(400)
+  }
+  await expect(ride.locator('.ride-alert')).toHaveCount(0)
+  await expect(ride.locator('.calm')).toBeVisible()
+})
+
+test('ending a ride needs a 1 second hold, and asks about zones passed', async ({ page, context }) => {
+  const calls = await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  // pass the kite zone and ride on more than 400 m beyond it
+  for (const lat of [18.5300, 18.5270, 18.5245, 18.5220, 18.5195]) {
+    await context.setGeolocation({ latitude: lat, longitude: 73.8553 })
+    await page.waitForTimeout(400)
+  }
+  const end = page.locator('.end-ride')
+  await end.click() // a tap is not enough
+  await expect(page.locator('.ride')).toBeVisible()
+  await end.dispatchEvent('pointerdown')
+  await page.waitForTimeout(1300)
+  await expect(page.locator('.ride .ask')).toContainText('Still kites here?')
+  await page.getByRole('button', { name: 'Cleared' }).click()
+  await expect.poll(() => calls.votes.length).toBe(1)
+  expect(calls.votes[0].vote).toBe('cleared')
+})
+
+test('demo ride shows both alerts without GPS and sends no votes', async ({ page }) => {
+  await page.clock.install()
+  const calls = await fakeApi(page)
+  await page.goto('/')
+  await page.locator('.demo-ride').click()
+  await expect(page.locator('.ride')).toContainText('Demo ride')
+  const seen = new Set()
+  for (let s = 0; s < 70; s++) {
+    await page.clock.runFor(1000)
+    const text = await page.locator('.ride').innerText()
+    if (text.includes('KITES FLYING')) seen.add('kite')
+    if (text.includes('MANJA ON ROAD')) seen.add('manja')
+  }
+  expect([...seen].sort()).toEqual(['kite', 'manja'])
+  await expect(page.locator('.ride .ask')).toBeVisible()
+  await page.getByRole('button', { name: 'Cleared' }).click()
+  expect(calls.votes).toHaveLength(0)
+})
+
+test('opens offline with the last zones it saw', async ({ page, context }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('away')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await page.unrouteAll()
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.locator('.notice')).toContainText('No internet')
+  await expect(page.locator('.status')).toContainText('Kites flying · 720 m away')
+})

@@ -95,6 +95,17 @@ export default function App() {
     showToast(merged ? t.merged(zone.count) : t.zoneAdded)
   }
 
+  // Ask for the location right away instead of waiting for the map to load,
+  // so the status line and reports work sooner on a slow network
+  useEffect(() => {
+    if (DEMO_POS) return
+    navigator.geolocation?.getCurrentPosition(
+      (p) => setPosition((old) => old ?? [p.coords.longitude, p.coords.latitude]),
+      () => {}, // errors are shown by the map's locate control
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+    )
+  }, [])
+
   // Map setup
   useEffect(() => {
     const m = new maplibregl.Map({ container: mapEl.current, style: STYLE_URL, center: PUNE, zoom: 12.5 })
