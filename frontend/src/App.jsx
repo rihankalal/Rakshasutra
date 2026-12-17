@@ -189,7 +189,7 @@ export default function App() {
         <QuickReport position={position} onSent={onReportSent} onMessage={showToast} />
         <div className="legend">
           <span className="kite"><Icon name="kite" /> Kites flying</span>
-          <span className="string"><Icon name="string" /> Manja (kite string) on road</span>
+          <span className="string"><Icon name="string" /> Manja on road</span>
           <span>Faded = older report</span>
         </div>
       </footer>
