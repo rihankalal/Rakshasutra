@@ -19,7 +19,7 @@ export default function App() {
   const mapEl = useRef(null)
   const map = useRef(null)
   const labels = useRef([])
-  const me = useRef(null)
+  const geo = useRef(null)
   const [zones, setZones] = useState([])
   const [offline, setOffline] = useState(false)
   const [position, setPosition] = useState(null)
@@ -30,6 +30,17 @@ export default function App() {
   useEffect(() => {
     const m = new maplibregl.Map({ container: mapEl.current, style: STYLE_URL, center: PUNE, zoom: 12.5 })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    // Blue dot + accuracy circle + "find me" button
+    geo.current = new maplibregl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: true, timeout: 15000 },
+      trackUserLocation: true,
+      fitBoundsOptions: { maxZoom: 14 },
+    })
+    m.addControl(geo.current, 'top-right')
+    geo.current.on('geolocate', (p) => { setGpsError(''); setPosition([p.coords.longitude, p.coords.latitude]) })
+    geo.current.on('error', (e) => setGpsError(e.code === 1
+      ? 'Location is blocked. Allow it in your browser settings, then retry.'
+      : 'Could not get your location. Retry in the open sky.'))
     m.on('load', () => {
       m.addSource('zones', { type: 'geojson', data: zonesToGeoJSON([]) })
       m.addLayer({
@@ -43,6 +54,7 @@ export default function App() {
         },
       })
       setMapReady(true)
+      geo.current.trigger()
     })
     map.current = m
     return () => m.remove()
@@ -67,7 +79,7 @@ export default function App() {
     labels.current.forEach((l) => l.remove())
     labels.current = zones.map((z) => {
       const el = document.createElement('div')
-      el.className = `zone-label ${z.type}${z.type === 'kite' && z.count >= 4 ? ' hot' : ''}`
+      el.className = `zone-label ${z.type}${z.type === 'string' || z.count >= 4 ? ' hot' : ''}`
       el.textContent = zoneLabel(z)
       const what = z.type === 'string' ? 'String on road' : 'Kites flying'
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(
@@ -77,31 +89,6 @@ export default function App() {
       return new maplibregl.Marker({ element: el }).setLngLat([z.lng, z.lat]).setPopup(popup).addTo(map.current)
     })
   }, [zones, mapReady])
-
-  // Rider's position (blue dot)
-  const [gpsTry, setGpsTry] = useState(0)
-  useEffect(() => {
-    const id = navigator.geolocation.watchPosition(
-      (p) => { setGpsError(''); setPosition([p.coords.longitude, p.coords.latitude]) },
-      (e) => setGpsError(e.code === e.PERMISSION_DENIED
-        ? 'Location is blocked. Allow it in your browser settings, then retry.'
-        : 'Could not get your location.'),
-      { enableHighAccuracy: true, maximumAge: 5000 },
-    )
-    return () => navigator.geolocation.clearWatch(id)
-  }, [gpsTry])
-
-  useEffect(() => {
-    if (!position || !mapReady) return
-    if (!me.current) {
-      const el = document.createElement('div')
-      el.className = 'me'
-      me.current = new maplibregl.Marker({ element: el }).setLngLat(position).addTo(map.current)
-      map.current.flyTo({ center: position, zoom: 14 })
-    } else {
-      me.current.setLngLat(position)
-    }
-  }, [position, mapReady])
 
   const near = position
     ? zones.filter((z) => distanceM(position[1], position[0], z.lat, z.lng) <= NEAR_M).length
@@ -131,7 +118,7 @@ export default function App() {
       <footer className="sheet">
         <div className="status">
           <span>{status}</span>
-          {gpsError && <button className="retry" onClick={() => setGpsTry((n) => n + 1)}>Retry</button>}
+          {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>Retry</button>}
         </div>
         <div className="legend">
           <span><i className="dot kite" /> Kites flying</span>
