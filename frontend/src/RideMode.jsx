@@ -69,9 +69,15 @@ export default function RideMode({ zones, onExit }) {
     audio.current = new Audio('/voice/kite-en.mp3')
     audio.current.volume = 0
     audio.current.play().then(() => audio.current.pause()).catch(() => {})
+    // Keep the screen on. The browser drops the lock whenever the page is hidden,
+    // so take it again each time the rider comes back to the app.
     let lock = null
-    navigator.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {})
-    return () => { lock?.release(); audio.current.pause() }
+    const keepAwake = () => {
+      if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {})
+    }
+    keepAwake()
+    document.addEventListener('visibilitychange', keepAwake)
+    return () => { document.removeEventListener('visibilitychange', keepAwake); lock?.release(); audio.current.pause() }
   }, [])
 
   // GPS with speed (falls back to speed from the last two fixes).
