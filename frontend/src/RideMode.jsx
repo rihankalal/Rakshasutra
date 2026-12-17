@@ -6,10 +6,29 @@ const ALERT_M = 300 // warn when a zone centre is this close
 const LEAVE_M = 400 // zone counts as passed beyond this (gap stops GPS jitter re-alerting)
 const STOP_SPEED = 0.8 // m/s, about 3 km/h
 const STOP_SECONDS = 10
+const AHEAD_DEG = 60 // a zone within ±60° of the direction of travel counts as ahead
+const BEHIND_DEG = 110 // further off the direction of travel than this = behind
+const PASSED_M = 60 // a zone behind the rider and this far away is passed
+const MIN_MOVE_M = 25 // need this much movement to trust a computed heading (ignores GPS jitter)
+const GPS_STALE_MS = 30000 // no fix for this long = GPS lost
+const HOLD_MS = 1000 // press and hold End ride this long
 const BUZZ = { kite: [400], string: [800, 200, 800, 200, 800] }
 
 function formatKm(m) {
   return m < 1000 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1)} km`
+}
+
+/** Compass bearing from point 1 to point 2, in degrees. */
+function bearingDeg(lat1, lng1, lat2, lng2) {
+  const r = Math.PI / 180
+  const y = Math.sin((lng2 - lng1) * r) * Math.cos(lat2 * r)
+  const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lng2 - lng1) * r)
+  return (Math.atan2(y, x) / r + 360) % 360
+}
+
+function isAhead(fix, z, maxDeg = AHEAD_DEG) {
+  const diff = Math.abs(((bearingDeg(fix.lat, fix.lng, z.lat, z.lng) - fix.heading + 540) % 360) - 180)
+  return diff <= maxDeg
 }
 
 function playClip(audio, type, lang) {
@@ -34,6 +53,9 @@ export default function RideMode({ zones, onExit }) {
   const [stopped, setStopped] = useState(false)
   const [ending, setEnding] = useState(false)
   const [gpsError, setGpsError] = useState('')
+  const [active, setActive] = useState([]) // ids of zones currently alerting
+  const [holding, setHolding] = useState(false)
+  const holdTimer = useRef(null)
   const audio = useRef(null)
   const alerted = useRef(new Set())
   const lastFix = useRef(null)
@@ -60,25 +82,37 @@ export default function RideMode({ zones, onExit }) {
           const dt = (p.timestamp - prev.t) / 1000
           speed = dt > 0 ? distanceM(prev.lat, prev.lng, lat, lng) / dt : 0
         }
-        const next = { lat, lng, speed: speed ?? 0, t: p.timestamp }
-        lastFix.current = next
+        // Direction of travel: GPS heading when moving, else bearing from the last fix, else keep the old one
+        let heading = prev?.heading ?? null
+        if (p.coords.heading != null && !Number.isNaN(p.coords.heading) && (speed ?? 0) > 1) heading = p.coords.heading
+        else if (prev && distanceM(prev.lat, prev.lng, lat, lng) >= MIN_MOVE_M) heading = bearingDeg(prev.lat, prev.lng, lat, lng)
+        const moved = !prev || heading !== prev.heading || distanceM(prev.lat, prev.lng, lat, lng) >= MIN_MOVE_M
+        const next = { lat, lng, speed: speed ?? 0, t: p.timestamp, heading }
+        if (moved) lastFix.current = next
+        else lastFix.current = { ...lastFix.current, t: p.timestamp, speed: next.speed }
         setGpsError('')
         setFix(next)
       },
       () => setGpsError('lost'),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     )
-    return () => navigator.geolocation.clearWatch(id)
+    // No fix for 30 s also counts as lost
+    const stale = setInterval(() => {
+      if (lastFix.current && Date.now() - lastFix.current.t > GPS_STALE_MS) setGpsError('lost')
+    }, 5000)
+    return () => { navigator.geolocation.clearWatch(id); clearInterval(stale) }
   }, [])
 
   const near = fix
     ? zones.map((z) => ({ ...z, d: distanceM(fix.lat, fix.lng, z.lat, z.lng) })).filter((z) => z.d <= LEAVE_M)
     : []
-  const inRange = near.filter((z) => z.d <= ALERT_M)
-  const urgent = inRange.length ? mostUrgent(inRange) : null
-  const nearest = fix && zones.length
-    ? Math.min(...zones.map((z) => distanceM(fix.lat, fix.lng, z.lat, z.lng)))
-    : null
+  // Alert shows from 300 m and stays until 400 m, so it can't flicker at the edge
+  // and clears once the zone is clearly behind the rider
+  const behind = (z) => fix.heading != null && z.d > PASSED_M && !isAhead(fix, z, BEHIND_DEG)
+  const showing = near.filter((z) => active.includes(z.id) && !behind(z))
+  const urgent = showing.length ? mostUrgent(showing) : null
+  const ahead = fix && fix.heading != null ? zones.filter((z) => isAhead(fix, z)) : []
+  const nearest = ahead.length ? Math.min(...ahead.map((z) => distanceM(fix.lat, fix.lng, z.lat, z.lng))) : null
 
   // Alert once per zone; when a zone is left behind, queue the "still there?" question.
   useEffect(() => {
@@ -94,6 +128,7 @@ export default function RideMode({ zones, onExit }) {
         setAskQueue((q) => (q.some((x) => x.id === z.id) ? q : [...q, z]))
       }
     }
+    setActive([...alerted.current])
     // Stopped = slower than walking pace for 10 s
     if (fix.speed < STOP_SPEED) {
       slowSince.current ??= fix.t
@@ -112,6 +147,15 @@ export default function RideMode({ zones, onExit }) {
   function chooseLang(l) {
     setLang(l)
     localStorage.setItem('dor-voice', l)
+  }
+
+  function startHold() {
+    setHolding(true)
+    holdTimer.current = setTimeout(() => setEnding(true), HOLD_MS)
+  }
+  function cancelHold() {
+    setHolding(false)
+    clearTimeout(holdTimer.current)
   }
 
   const asking = askQueue[0] && (stopped || ending) ? askQueue[0] : null
@@ -145,7 +189,7 @@ export default function RideMode({ zones, onExit }) {
           <div className="calm">
             <div className="live"><span className="live-dot" /> Listening for zones</div>
             <p className="calm-main">No reports nearby</p>
-            {nearest && <p className="calm-sub">Nearest zone: {formatKm(nearest)} away</p>}
+            {nearest && <p className="calm-sub">Nearest zone ahead: {formatKm(nearest)}</p>}
             <p className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? '● GPS OK' : '● Searching for GPS…'}</p>
             {zones.some((z) => z.demo) && <span className="demo-badge">Demo data</span>}
           </div>
@@ -165,7 +209,16 @@ export default function RideMode({ zones, onExit }) {
         <p className="ride-note">Keep your eyes on the road. Alerts are spoken.</p>
       )}
 
-      <button className="end-ride" onClick={() => setEnding(true)}>End ride</button>
+      <button
+        className={`end-ride${holding ? ' holding' : ''}`}
+        onPointerDown={startHold}
+        onPointerUp={cancelHold}
+        onPointerLeave={cancelHold}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <span className="hold-fill" />
+        <span className="end-label">Hold to end ride</span>
+      </button>
     </div>
   )
 }

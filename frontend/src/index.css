@@ -156,9 +156,9 @@ button.link { border: 0; background: none; color: var(--muted); font-size: 15px;
 
 /* Ride calm state: quiet, dim, but visibly alive */
 .calm { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
-.live { display: flex; align-items: center; gap: 10px; color: #9ca3af; font-size: 17px; }
-.live-dot { width: 12px; height: 12px; border-radius: 50%; background: #9ca3af; animation: breathe 2.4s ease-in-out infinite; }
-@keyframes breathe { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.15); } }
+.live { display: flex; align-items: center; gap: 10px; color: #d1d5db; font-size: 17px; }
+.live-dot { width: 14px; height: 14px; border-radius: 50%; background: #f3f4f6; box-shadow: 0 0 10px 2px rgba(243, 244, 246, 0.6); animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { opacity: 0.45; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.2); } }
 .calm-main { margin: 0; font-size: 26px; font-weight: 500; color: #e5e7eb; }
 .calm-sub { margin: 0; font-size: 18px; color: #9ca3af; }
 .gps { margin: 8px 0 0; font-size: 15px; font-weight: 600; }
@@ -166,3 +166,8 @@ button.link { border: 0; background: none; color: var(--muted); font-size: 15px;
 .gps.wait { color: #fbbf24; }
 .demo-badge { padding: 4px 10px; border: 1px solid #4b5563; border-radius: 999px; font-size: 13px; color: #9ca3af; }
 .ride-alert.gps-lost { background: #b45309; }
+
+.end-ride { position: relative; overflow: hidden; min-height: 56px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.end-ride .end-label { position: relative; }
+.hold-fill { position: absolute; inset: 0; width: 0; background: #374151; }
+.end-ride.holding .hold-fill { width: 100%; transition: width 1s linear; }
