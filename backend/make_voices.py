@@ -11,10 +11,10 @@ OUT = Path(__file__).resolve().parent.parent / "frontend" / "public" / "voice"
 
 # file name -> (Polly language code, text)
 LINES = {
-    "kite-en": ("en-IN", "Kite zone ahead. Slow down, cover your neck."),
-    "string-en": ("en-IN", "String on the road ahead! Slow down now, cover your neck."),
-    "kite-hi": ("hi-IN", "आगे पतंग उड़ रही हैं। धीरे चलें, गर्दन ढकें।"),
-    "string-hi": ("hi-IN", "आगे सड़क पर मांजा है! अभी धीरे करें, गर्दन ढकें।"),
+    "kite-en": ("en-IN", "Kites flying ahead, within 300 metres. Slow down, cover your neck."),
+    "string-en": ("en-IN", "Manja string on the road ahead, within 300 metres. Slow down now, cover your neck."),
+    "kite-hi": ("hi-IN", "आगे 300 मीटर के अंदर पतंगें उड़ रही हैं। धीरे चलें, गर्दन ढक लें।"),
+    "string-hi": ("hi-IN", "आगे 300 मीटर के अंदर सड़क पर मांजा है! तुरंत गाड़ी धीमी करें, गर्दन ढक लें।"),
 }
 
 

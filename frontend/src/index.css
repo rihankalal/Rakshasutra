@@ -57,7 +57,7 @@ button { font-family: inherit; }
 .secondary.kite { border-color: var(--kite); color: var(--kite-dark); }
 .secondary.string { border-color: var(--string); color: #b91c1c; }
 .secondary:disabled { opacity: 0.4; }
-.legend { display: flex; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .legend .kite .icon { color: var(--kite-dark); }
 .legend .string .icon { color: var(--string); }
 

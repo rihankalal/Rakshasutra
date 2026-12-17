@@ -176,7 +176,7 @@ export default function RideMode({ zones, onExit }) {
 
       {urgent ? (
         <div className={`ride-alert ${urgent.type}`} role="alert">
-          {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>STRING ON ROAD</strong></> : <><Icon name="kite" className="big-icon" /><strong>KITES FLYING</strong></>}
+          {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>MANJA ON ROAD</strong></> : <><Icon name="kite" className="big-icon" /><strong>KITES FLYING</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
           <span className="say">{urgent.type === 'string' ? 'Slow down now, cover your neck' : 'Slow down, cover your neck'}</span>
         </div>
@@ -199,7 +199,7 @@ export default function RideMode({ zones, onExit }) {
 
       {asking ? (
         <div className="ask">
-          <p>{asking.type === 'string' ? 'String still on the road?' : 'Still kites here?'}</p>
+          <p>{asking.type === 'string' ? 'Manja still on the road?' : 'Still kites here?'}</p>
           <div className="ask-buttons">
             <button onClick={() => answer(asking, 'active')}>Yes</button>
             <button onClick={() => answer(asking, 'cleared')}>Cleared</button>

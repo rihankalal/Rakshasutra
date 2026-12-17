@@ -3,7 +3,7 @@ import { sendReport, uploadPhoto } from './api.js'
 import { Icon } from './icons.jsx'
 
 const UNDO_MS = 5000
-const NAMES = { kite: 'Kites flying', string: 'String on road' }
+const NAMES = { kite: 'Kites flying', string: 'Manja on road' }
 
 /**
  * One-tap reporting at the rider's location. The report waits 5 s so it can be undone,
@@ -60,7 +60,7 @@ export default function QuickReport({ position, onSent, onMessage }) {
           <Icon name="kite" /> Kites here
         </button>
         <button className="secondary string" disabled={!!pending} onClick={() => start('string')}>
-          <Icon name="string" /> String here
+          <Icon name="string" /> Manja here
         </button>
       </div>
       <input

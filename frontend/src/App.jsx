@@ -12,7 +12,7 @@ const REFRESH_MS = 30000
 const STYLE_URL =
   'https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Monochrome/descriptor' +
   `?key=${import.meta.env.VITE_LOCATION_API_KEY}&color-scheme=Light`
-const NAMES = { kite: 'Kites flying', string: 'String on road' }
+const NAMES = { kite: 'Kites flying', string: 'Manja on road' }
 // ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
 const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
 
@@ -189,7 +189,7 @@ export default function App() {
         <QuickReport position={position} onSent={onReportSent} onMessage={showToast} />
         <div className="legend">
           <span className="kite"><Icon name="kite" /> Kites flying</span>
-          <span className="string"><Icon name="string" /> String on road</span>
+          <span className="string"><Icon name="string" /> Manja (kite string) on road</span>
           <span>Faded = older report</span>
         </div>
       </footer>
