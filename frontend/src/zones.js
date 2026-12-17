@@ -39,6 +39,6 @@ export const fillColor = [
 // Older reports fade: fill 0.35 when fresh down to 0.1 near expiry
 export const fillOpacity = ['+', 0.1, ['*', 0.25, ['get', 'fresh']]]
 
-// A zone is ~200 m wide. In Pune one pixel is ~148450 / 2^zoom metres, so a 100 m radius
-// is 44 px at zoom 16. Below that, keep a minimum size so zones stay visible zoomed out.
-export const zoneRadiusPx = ['interpolate', ['exponential', 2], ['zoom'], 10, 9, 13, 16, 16, 44, 20, 704]
+// A zone covers 150 m around its spot (the API merge radius). In Pune one pixel is ~74200 / 2^zoom metres,
+// so 150 m is 132 px at zoom 16. Below zoom 13, keep a minimum size so zones stay visible zoomed out.
+export const zoneRadiusPx = ['interpolate', ['exponential', 2], ['zoom'], 10, 9, 13, 16.5, 16, 132, 20, 2112]
