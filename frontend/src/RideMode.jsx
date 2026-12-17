@@ -8,6 +8,10 @@ const STOP_SPEED = 0.8 // m/s, about 3 km/h
 const STOP_SECONDS = 10
 const BUZZ = { kite: [400], string: [800, 200, 800, 200, 800] }
 
+function formatKm(m) {
+  return m < 1000 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1)} km`
+}
+
 function playClip(audio, type, lang) {
   audio.src = `/voice/${type}-${lang}.mp3`
   audio.volume = 1
@@ -61,7 +65,7 @@ export default function RideMode({ zones, onExit }) {
         setGpsError('')
         setFix(next)
       },
-      () => setGpsError('Waiting for GPS…'),
+      () => setGpsError('lost'),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     )
     return () => navigator.geolocation.clearWatch(id)
@@ -72,6 +76,9 @@ export default function RideMode({ zones, onExit }) {
     : []
   const inRange = near.filter((z) => z.d <= ALERT_M)
   const urgent = inRange.length ? mostUrgent(inRange) : null
+  const nearest = fix && zones.length
+    ? Math.min(...zones.map((z) => distanceM(fix.lat, fix.lng, z.lat, z.lng)))
+    : null
 
   // Alert once per zone; when a zone is left behind, queue the "still there?" question.
   useEffect(() => {
@@ -124,12 +131,25 @@ export default function RideMode({ zones, onExit }) {
 
       {urgent ? (
         <div className={`ride-alert ${urgent.type}`} role="alert">
-          {urgent.type === 'string' ? <><span className="big-icon">⚠</span><strong>STRING ON ROAD</strong></> : <strong>DOR AHEAD</strong>}
+          {urgent.type === 'string' ? <><span className="big-icon">⚠</span><strong>STRING ON ROAD</strong></> : <><span className="big-icon">🪁</span><strong>KITES FLYING</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
-          <span className="say">🔊 {urgent.type === 'string' ? 'Slow down now, cover your neck' : 'Slow down, cover your neck'}</span>
+          <span className="say">{urgent.type === 'string' ? 'Slow down now, cover your neck' : 'Slow down, cover your neck'}</span>
         </div>
       ) : (
-        <div className="ride-clear">{gpsError || 'No zones nearby'}</div>
+        gpsError ? (
+          <div className="ride-alert gps-lost" role="alert">
+            <strong>GPS LOST</strong>
+            <span className="say">Alerts paused. Move to open sky.</span>
+          </div>
+        ) : (
+          <div className="calm">
+            <div className="live"><span className="live-dot" /> Listening for zones</div>
+            <p className="calm-main">No reports nearby</p>
+            {nearest && <p className="calm-sub">Nearest zone: {formatKm(nearest)} away</p>}
+            <p className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? '● GPS OK' : '● Searching for GPS…'}</p>
+            {zones.some((z) => z.demo) && <span className="demo-badge">Demo data</span>}
+          </div>
+        )
       )}
 
       {asking ? (
