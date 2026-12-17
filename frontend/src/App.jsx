@@ -69,7 +69,7 @@ export default function App() {
   const [position, setPosition] = useState(DEMO_POS)
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
-  const [riding, setRiding] = useState(false)
+  const [riding, setRiding] = useState(null) // null, 'live' or 'demo'
   const [toast, setToast] = useState('')
   const toastTimer = useRef(null)
 
@@ -183,7 +183,7 @@ export default function App() {
           {status}
           {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>Retry</button>}
         </div>
-        <button className="ride-btn" onClick={() => setRiding(true)}>
+        <button className="ride-btn" onClick={() => setRiding('live')}>
           <Icon name="ride" /> Start ride
         </button>
         <QuickReport position={position} onSent={onReportSent} onMessage={showToast} />
@@ -192,8 +192,11 @@ export default function App() {
           <span className="string"><Icon name="string" /> Manja on road</span>
           <span>Faded = older report</span>
         </div>
+        <button className="demo-ride" onClick={() => setRiding('demo')}>
+          ▶ Try a 1-minute demo ride (no GPS needed)
+        </button>
       </footer>
-      {riding && <RideMode zones={zones} onExit={() => setRiding(false)} />}
+      {riding && <RideMode zones={zones} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { sendVote } from './api.js'
 import { Icon } from './icons.jsx'
+import { DEMO_ZONES, startDemoRide } from './demoRide.js'
 import { distanceM } from './zones.js'
 
 const ALERT_M = 300 // warn when a zone centre is this close
@@ -14,6 +15,9 @@ const MIN_MOVE_M = 25 // need this much movement to trust a computed heading (ig
 const GPS_NUDGE_MS = 15000 // no fix for this long: ask the phone for one directly
 const GPS_LOST_MS = 45000 // no fix for this long (even after asking) = GPS lost
 const HOLD_MS = 1000 // press and hold End ride this long
+const CLOSE_M = 100 // last stage: pulsing screen and a second, harder buzz
+const HEADS_UP_M = 500 // calm screen shows the zone ahead in its colour from here
+const BUZZ_CLOSE = [200, 100, 200, 100, 200, 100, 200]
 const BUZZ = { kite: [400], string: [800, 200, 800, 200, 800] }
 
 function formatKm(m) {
@@ -46,9 +50,10 @@ function mostUrgent(near) {
 
 /**
  * Full-screen, hands-free ride mode. Never asks for a tap while moving.
- * @param {{ zones: object[], onExit: () => void }} props
+ * @param {{ zones: object[], demo?: boolean, onExit: () => void }} props
  */
-export default function RideMode({ zones, onExit }) {
+export default function RideMode({ zones: liveZones, demo = false, onExit }) {
+  const zones = demo ? DEMO_ZONES : liveZones
   const [fix, setFix] = useState(null) // { lat, lng, speed, t }
   const [lang, setLang] = useState(() => localStorage.getItem('dor-voice') || 'en')
   const [askQueue, setAskQueue] = useState([]) // zones passed, to confirm once stopped
@@ -63,6 +68,7 @@ export default function RideMode({ zones, onExit }) {
   const lastFix = useRef(null)
   const lastSeen = useRef(0) // when the last fix arrived (phone clock, not GPS clock)
   const slowSince = useRef(null)
+  const closeBuzzed = useRef(new Set())
 
   // Unlock audio on the tap that opened ride mode, and keep the screen on.
   useEffect(() => {
@@ -106,6 +112,7 @@ export default function RideMode({ zones, onExit }) {
     // Only a blocked permission is fatal. Timeouts and "unavailable" blips are normal on phones
     // (Android sends no update while you stand still), so the watchdog below decides "lost".
     const onError = (e) => { if (e.code === 1) setGpsError('blocked') }
+    if (demo) return startDemoRide(onFix)
     const id = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000 })
     // Watchdog: nudge the phone after 15 s of silence; call it lost only after 45 s
     const stale = setInterval(() => {
@@ -116,7 +123,7 @@ export default function RideMode({ zones, onExit }) {
       if (quiet > GPS_LOST_MS) setGpsError((e) => e || 'lost')
     }, 5000)
     return () => { navigator.geolocation.clearWatch(id); clearInterval(stale) }
-  }, [])
+  }, [demo])
 
   const near = fix
     ? zones.map((z) => ({ ...z, d: distanceM(fix.lat, fix.lng, z.lat, z.lng) })).filter((z) => z.d <= LEAVE_M)
@@ -127,7 +134,12 @@ export default function RideMode({ zones, onExit }) {
   const showing = near.filter((z) => active.includes(z.id) && !behind(z))
   const urgent = showing.length ? mostUrgent(showing) : null
   const ahead = fix && fix.heading != null ? zones.filter((z) => isAhead(fix, z)) : []
-  const nearest = ahead.length ? Math.min(...ahead.map((z) => distanceM(fix.lat, fix.lng, z.lat, z.lng))) : null
+  const nearestZone = ahead
+    .map((z) => ({ ...z, d: distanceM(fix.lat, fix.lng, z.lat, z.lng) }))
+    .sort((a, b) => a.d - b.d)[0]
+  const nearest = nearestZone?.d ?? null
+  const headsUp = nearestZone && nearestZone.d <= HEADS_UP_M ? nearestZone.type : null
+  const close = urgent && urgent.d <= CLOSE_M
 
   // Alert once per zone; when a zone is left behind, queue the "still there?" question.
   useEffect(() => {
@@ -138,8 +150,12 @@ export default function RideMode({ zones, onExit }) {
         alerted.current.add(z.id)
         playClip(audio.current, z.type, lang)
         navigator.vibrate?.(BUZZ[z.type])
+      } else if (d <= CLOSE_M && alerted.current.has(z.id) && !closeBuzzed.current.has(z.id)) {
+        closeBuzzed.current.add(z.id)
+        navigator.vibrate?.(BUZZ_CLOSE)
       } else if (d > LEAVE_M && alerted.current.has(z.id)) {
         alerted.current.delete(z.id)
+        closeBuzzed.current.delete(z.id)
         setAskQueue((q) => (q.some((x) => x.id === z.id) ? q : [...q, z]))
       }
     }
@@ -155,7 +171,7 @@ export default function RideMode({ zones, onExit }) {
   }, [fix, zones, lang])
 
   function answer(zone, vote) {
-    sendVote(zone.id, vote).catch(() => {})
+    if (!demo) sendVote(zone.id, vote).catch(() => {})
     setAskQueue((q) => q.filter((z) => z.id !== zone.id))
   }
 
@@ -181,7 +197,7 @@ export default function RideMode({ zones, onExit }) {
   return (
     <div className="ride">
       <div className="ride-top">
-        <span>Ride mode</span>
+        <span>{demo ? 'Demo ride · sped up' : 'Ride mode'}</span>
         <div className="lang" role="group" aria-label="Voice language">
           <button className={lang === 'en' ? 'on' : ''} onClick={() => chooseLang('en')}>EN</button>
           <button className={lang === 'hi' ? 'on' : ''} onClick={() => chooseLang('hi')}>हिं</button>
@@ -189,9 +205,10 @@ export default function RideMode({ zones, onExit }) {
       </div>
 
       {urgent ? (
-        <div className={`ride-alert ${urgent.type}`} role="alert">
+        <div className={`ride-alert ${urgent.type}${close ? ' close' : ''}`} role="alert">
           {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>MANJA ON ROAD</strong></> : <><Icon name="kite" className="big-icon" /><strong>KITES FLYING</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
+          <span className="dist-bar" aria-hidden><span style={{ width: `${Math.min(100, (urgent.d / ALERT_M) * 100)}%` }} /></span>
           <span className="say">{urgent.type === 'string' ? 'Slow down now, cover your neck' : 'Slow down, cover your neck'}</span>
         </div>
       ) : (
@@ -206,7 +223,13 @@ export default function RideMode({ zones, onExit }) {
           <div className="calm">
             <div className="live"><span className="live-dot" /> Listening for zones</div>
             <p className="calm-main">No reports nearby</p>
-            {nearest && <p className="calm-sub">Nearest zone ahead: {formatKm(nearest)}</p>}
+            {nearest && (headsUp ? (
+              <p className={`calm-sub heads-up ${headsUp}`}>
+                <Icon name={headsUp} /> {headsUp === 'string' ? 'Manja' : 'Kites'} ahead: {formatKm(nearest)}
+              </p>
+            ) : (
+              <p className="calm-sub">Nearest zone ahead: {formatKm(nearest)}</p>
+            ))}
             <p className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? '● GPS OK' : '● Searching for GPS…'}</p>
             {zones.some((z) => z.demo) && <span className="demo-badge">Demo data</span>}
           </div>

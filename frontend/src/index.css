@@ -153,3 +153,19 @@ button { font-family: inherit; }
 .hold-fill { position: absolute; inset: 0; width: 0; background: #6b7280; }
 .end-ride.holding .hold-fill { width: 100%; transition: width 1s linear; }
 .demo-me { width: 18px; height: 18px; border-radius: 50%; background: #1d9bf0; border: 3px solid #fff; box-shadow: 0 0 0 10px rgba(29, 155, 240, 0.2); }
+
+/* Escalation: heads-up at 500 m, alert at 300 m, pulsing at 100 m */
+.calm-sub.heads-up { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.calm-sub.heads-up.kite { color: #fbbf24; }
+.calm-sub.heads-up.string { color: #f87171; }
+.dist-bar { width: 70%; height: 10px; border-radius: 5px; background: rgba(0, 0, 0, 0.25); overflow: hidden; }
+.dist-bar span { display: block; height: 100%; border-radius: 5px; background: currentColor; transition: width 0.8s linear; }
+.ride-alert.kite.close { animation: pulse-amber 0.7s ease-in-out infinite alternate; }
+@keyframes pulse-amber { to { background: #b45309; color: #fff; } }
+.ride-alert.string.close { animation: flash 0.45s steps(2) infinite; }
+.ride-alert.close strong { font-size: 52px; }
+
+.demo-ride {
+  width: 100%; margin-top: 8px; padding: 8px; border: 0; border-radius: 10px;
+  background: #f3f4f6; color: #374151; font-size: 14px; font-weight: 600; cursor: pointer;
+}
