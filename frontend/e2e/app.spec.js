@@ -45,6 +45,17 @@ test('first run: safety notice first, location asked only after "Got it"', async
   await expect(page.getByRole('dialog')).toHaveCount(0) // shown once
 })
 
+test('first run: "Not now" keeps the app usable and lets you turn location on later', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Not now' }).click()
+  await expect(page.locator('.status')).toContainText('Location is off')
+  await page.getByRole('button', { name: 'Kites here' }).click()
+  await expect(page.locator('.toast')).toContainText('Turn on location first') // no report from an unknown spot
+  await page.getByRole('button', { name: 'Turn on' }).click()
+  await expect(page.locator('.status')).toContainText('Nearest')
+})
+
 test.describe('location refused', () => {
   test.use({ permissions: [] })
   test('first run: saying no shows how to fix it', async ({ page }) => {

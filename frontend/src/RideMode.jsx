@@ -8,8 +8,6 @@ import { distanceM } from './zones.js'
 
 const ALERT_M = 300 // warn when a zone centre is this close
 const LEAVE_M = 400 // zone counts as passed beyond this (gap stops GPS jitter re-alerting)
-const STOP_SPEED = 0.8 // m/s, about 3 km/h
-const STOP_SECONDS = 10
 const AHEAD_DEG = 60 // a zone within ±60° of the direction of travel counts as ahead
 const BEHIND_DEG = 110 // further off the direction of travel than this = behind
 const PASSED_M = 60 // a zone behind the rider and this far away is passed
@@ -59,9 +57,17 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   const t = STRINGS[lang]
   const zones = demo ? DEMO_ZONES : liveZones
   const [fix, setFix] = useState(null) // { lat, lng, speed, t }
-  const [askQueue, setAskQueue] = useState([]) // zones passed, to confirm once stopped
-  const [stopped, setStopped] = useState(false)
+  const [askQueue, setAskQueue] = useState([]) // zones passed, to confirm once the ride has ended
   const [ending, setEnding] = useState(false)
+  const [mapReady, setMapReady] = useState(false)
+  const demoGo = demo && mapReady // the demo starts once the map has drawn, never on a blank screen
+  // ...but a slow or missing map (bad network) never blocks the demo for more than 4 s
+  useEffect(() => {
+    if (!demo) return
+    const id = setTimeout(() => setMapReady(true), 4000)
+    return () => clearTimeout(id)
+  }, [demo])
+  const endRef = useRef(null)
   const [gpsError, setGpsError] = useState('')
   const [active, setActive] = useState([]) // ids of zones currently alerting
   const [holding, setHolding] = useState(false)
@@ -70,7 +76,6 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   const alerted = useRef(new Set())
   const lastFix = useRef(null)
   const lastSeen = useRef(0) // when the last fix arrived (phone clock, not GPS clock)
-  const slowSince = useRef(null)
   const closeBuzzed = useRef(new Set())
 
   // Unlock audio on the tap that opened ride mode, and keep the screen on.
@@ -115,7 +120,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
     // Only a blocked permission is fatal. Timeouts and "unavailable" blips are normal on phones
     // (Android sends no update while you stand still), so the watchdog below decides "lost".
     const onError = (e) => { if (e.code === 1) setGpsError('blocked') }
-    if (demo) return startDemoRide(onFix)
+    if (demo) return demoGo ? startDemoRide(onFix, () => endRef.current()) : undefined
     const id = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000 })
     // Watchdog: nudge the phone after 15 s of silence; call it lost only after 45 s
     const stale = setInterval(() => {
@@ -126,7 +131,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
       if (quiet > GPS_LOST_MS) setGpsError((e) => e || 'lost')
     }, 5000)
     return () => { navigator.geolocation.clearWatch(id); clearInterval(stale) }
-  }, [demo])
+  }, [demo, demoGo])
 
   const near = fix
     ? zones.map((z) => ({ ...z, d: distanceM(fix.lat, fix.lng, z.lat, z.lng) })).filter((z) => z.d <= LEAVE_M)
@@ -171,15 +176,15 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
       }
     }
     setActive([...alerted.current])
-    // Stopped = slower than walking pace for 10 s
-    if (fix.speed < STOP_SPEED) {
-      slowSince.current ??= fix.t
-      setStopped(fix.t - slowSince.current >= STOP_SECONDS * 1000)
-    } else {
-      slowSince.current = null
-      setStopped(false)
-    }
   }, [fix, zones, lang])
+
+  // Ride over: also ask about zones still on screen when the rider ended it
+  function endRide() {
+    navigator.vibrate?.(80)
+    const current = zones.filter((z) => alerted.current.has(z.id))
+    setAskQueue((q) => [...q, ...current.filter((z) => !q.some((x) => x.id === z.id))])
+    setEnding(true)
+  }
 
   function answer(zone, vote) {
     if (!demo) sendVote(zone.id, vote).catch(() => {})
@@ -188,14 +193,16 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
 
   function startHold() {
     setHolding(true)
-    holdTimer.current = setTimeout(() => { navigator.vibrate?.(80); setEnding(true) }, HOLD_MS)
+    holdTimer.current = setTimeout(endRide, HOLD_MS)
   }
   function cancelHold() {
     setHolding(false)
     clearTimeout(holdTimer.current)
   }
 
-  const asking = askQueue[0] && (stopped || ending) ? askQueue[0] : null
+  // Questions only once the ride is over: never ask for taps while moving
+  const asking = ending ? askQueue[0] ?? null : null
+  useEffect(() => { endRef.current = endRide })
   useEffect(() => {
     if (ending && !asking) onExit()
   }, [ending, asking, onExit])
@@ -212,7 +219,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
       </div>
 
       <div className="ride-body">
-      <RideMap zones={zones} fix={fix} routeLine={demo ? DEMO_ROUTE : routeLine} alerting={!!urgent} />
+      <RideMap zones={zones} fix={fix} routeLine={demo ? DEMO_ROUTE : routeLine} alerting={!!urgent} onReady={() => setMapReady(true)} />
       {urgent ? (
         <div className={`ride-alert ${urgent.type}${close ? ' close' : ''}`} role="alert">
           {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>{t.alertManja}</strong></> : <><Icon name="kite" className="big-icon" /><strong>{t.alertKite}</strong></>}
@@ -255,7 +262,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
           <p>{asking.type === 'string' ? t.askManja : t.askKite}</p>
           <div className="ask-buttons">
             <button onClick={() => answer(asking, 'active')}>{t.yes}</button>
-            <button onClick={() => answer(asking, 'cleared')}>{t.cleared}</button>
+            <button className="cleared" onClick={() => answer(asking, 'cleared')}>{t.cleared}</button>
           </div>
           <button className="skip" onClick={() => setAskQueue((q) => q.slice(1))}>{t.skip}</button>
         </div>

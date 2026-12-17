@@ -94,7 +94,14 @@ export default function App() {
   const [riding, setRiding] = useState(null) // null, 'live' or 'demo'
   const [toast, setToast] = useState('')
   const [lang, setLang] = useState(savedLang)
-  const [introDone, setIntroDone] = useState(() => DEMO_POS !== null || localStorage.getItem('dor-intro-ok') === '1')
+  // 'ask' = first-run screen, 'ok' = location allowed, 'later' = rider chose Not now (asked again next visit)
+  const [locChoice, setLocChoice] = useState(() => (DEMO_POS !== null || localStorage.getItem('dor-intro-ok') === '1' ? 'ok' : 'ask'))
+  const introDone = locChoice === 'ok'
+
+  function allowLocation() {
+    localStorage.setItem('dor-intro-ok', '1')
+    setLocChoice('ok')
+  }
   const [route, setRoute] = useState(null) // { place, line, metres, seconds }
   const destPin = useRef(null)
   const sheetEl = useRef(null)
@@ -290,7 +297,9 @@ export default function App() {
   const hazard = position ? topHazard(zones, position) : null
 
   let status
-  if (gpsError) {
+  if (locChoice === 'later') {
+    status = <span className="status-text">{t.locationLater}</span>
+  } else if (gpsError) {
     status = <span className="status-text">{t[gpsError]}</span>
   } else if (!position) {
     status = <span className="status-text">{t.findingYou(zones.length)}</span>
@@ -332,7 +341,8 @@ export default function App() {
         />
         <div className="status">
           {status}
-          {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>{t.retry}</button>}
+          {locChoice === 'later' && <button className="retry" onClick={allowLocation}>{t.turnOn}</button>}
+          {gpsError && locChoice !== 'later' && <button className="retry" onClick={() => geo.current.trigger()}>{t.retry}</button>}
         </div>
         {route && (
           <div className={`route-card${routeManja ? ' string' : onRoute.length ? ' kite' : ''}`}>
@@ -363,8 +373,8 @@ export default function App() {
           </div>
         )}
       </footer>
-      {!introDone && (
-        <FirstRun t={t} lang={lang} onLang={chooseLang} onDone={() => { localStorage.setItem('dor-intro-ok', '1'); setIntroDone(true) }} />
+      {locChoice === 'ask' && (
+        <FirstRun t={t} lang={lang} onLang={chooseLang} onDone={allowLocation} onLater={() => setLocChoice('later')} />
       )}
       {riding && <RideMode zones={zones} routeLine={route?.line} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>

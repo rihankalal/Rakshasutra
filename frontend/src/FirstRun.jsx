@@ -4,9 +4,9 @@ import { LANGS } from './strings.js'
 /**
  * One screen on first open: a safety notice and why the app needs the location.
  * The browser's location prompt only appears after "Got it".
- * @param {{ t: object, lang: string, onLang: (l: string) => void, onDone: () => void }} props
+ * @param {{ t: object, lang: string, onLang: (l: string) => void, onDone: () => void, onLater: () => void }} props
  */
-export default function FirstRun({ t, lang, onLang, onDone }) {
+export default function FirstRun({ t, lang, onLang, onDone, onLater }) {
   return (
     <div className="first-run" role="dialog" aria-modal="true" aria-labelledby="first-run-title">
       <div className="first-run-card">
@@ -25,6 +25,7 @@ export default function FirstRun({ t, lang, onLang, onDone }) {
           <li><Icon name="locate" /> {t.introLocation}</li>
         </ul>
         <button className="ride-btn" onClick={onDone}>{t.introOk}</button>
+        <button className="not-now" onClick={onLater}>{t.notNow}</button>
       </div>
     </div>
   )

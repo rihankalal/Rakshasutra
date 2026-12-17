@@ -9,13 +9,14 @@ const FOLLOW_ZOOM = 16
 /**
  * Navigation-style map for ride mode: dark, follows the rider and turns with the direction
  * of travel, with the route and the zones on it. Not touchable, so a stray tap does nothing.
- * @param {{ zones: object[], fix: { lat: number, lng: number, heading: number | null } | null, routeLine?: number[][], alerting?: boolean }} props
+ * @param {{ zones: object[], fix: { lat: number, lng: number, heading: number | null } | null, routeLine?: number[][], alerting?: boolean, onReady?: () => void }} props
  */
-export default function RideMap({ zones, fix, routeLine, alerting = false }) {
+export default function RideMap({ zones, fix, routeLine, alerting = false, onReady }) {
   const el = useRef(null)
   const map = useRef(null)
   const me = useRef(null)
   const [ready, setReady] = useState(false)
+  const onReadyRef = useRef(onReady)
 
   useEffect(() => {
     const m = new maplibregl.Map({
@@ -38,7 +39,8 @@ export default function RideMap({ zones, fix, routeLine, alerting = false }) {
           'circle-stroke-color': fillColor, 'circle-stroke-width': 3,
         },
       })
-      setReady(true)
+      // ready once the first view has fully drawn, so the ride never starts on a blank map
+      m.once('idle', () => { setReady(true); onReadyRef.current?.() })
     })
     const arrow = Object.assign(document.createElement('div'), { className: 'ride-me' })
     me.current = new maplibregl.Marker({ element: arrow, rotationAlignment: 'map' })
@@ -71,5 +73,10 @@ export default function RideMap({ zones, fix, routeLine, alerting = false }) {
     })
   }, [fix, ready, alerting])
 
-  return <div ref={el} className="ride-map" />
+  return (
+    <>
+      <div ref={el} className={`ride-map${ready ? ' ready' : ''}`} />
+      {!ready && <div className="ride-map-loading" aria-hidden>…</div>}
+    </>
+  )
 }
