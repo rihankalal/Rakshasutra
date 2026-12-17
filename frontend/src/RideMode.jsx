@@ -19,6 +19,7 @@ const GPS_LOST_MS = 45000 // no fix for this long (even after asking) = GPS lost
 const HOLD_MS = 1000 // press and hold End ride this long
 const CLOSE_M = 100 // last stage: pulsing screen and a second, harder buzz
 const HEADS_UP_M = 500 // calm screen shows the zone ahead in its colour from here
+const NEXT_M = 2000 // mention manja beyond the shown zone up to this far ahead
 const BUZZ_CLOSE = [200, 100, 200, 100, 200, 100, 200]
 const BUZZ = { kite: [400], string: [800, 200, 800, 200, 800] }
 
@@ -142,6 +143,14 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   const nearest = nearestZone?.d ?? null
   const headsUp = nearestZone && nearestZone.d <= HEADS_UP_M ? nearestZone.type : null
   const close = urgent && urgent.d <= CLOSE_M
+  // Manja further ahead than the zone on screen, so the rider can plan ("Then manja in 700 m")
+  const shownId = urgent?.id ?? nearestZone?.id
+  const nextManja = ahead
+    .filter((z) => z.type === 'string' && z.id !== shownId)
+    .map((z) => ({ ...z, d: distanceM(fix.lat, fix.lng, z.lat, z.lng) }))
+    .filter((z) => z.d <= NEXT_M)
+    .sort((a, b) => a.d - b.d)[0]
+  const thenManja = nextManja && (urgent || nearestZone) ? t.thenManja(formatKm(nextManja.d)) : null
 
   // Alert once per zone; when a zone is left behind, queue the "still there?" question.
   useEffect(() => {
@@ -208,8 +217,10 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
         <div className={`ride-alert ${urgent.type}${close ? ' close' : ''}`} role="alert">
           {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>{t.alertManja}</strong></> : <><Icon name="kite" className="big-icon" /><strong>{t.alertKite}</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
-          <span className="dist-bar" aria-hidden><span style={{ width: `${Math.min(100, (urgent.d / ALERT_M) * 100)}%` }} /></span>
+          {/* fills up as you get closer: full = you are at the zone */}
+          <span className="dist-bar" aria-hidden><span style={{ width: `${Math.max(0, Math.min(100, (1 - urgent.d / ALERT_M) * 100))}%` }} /></span>
           <span className="say">{urgent.type === 'string' ? t.sayManja : t.sayKite}</span>
+          {thenManja && <span className="then">{thenManja}</span>}
         </div>
       ) : (
         gpsError ? (
@@ -229,6 +240,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
               <p className="calm-main"><span className="live-dot" aria-label={t.listening} /> {t.noNearby}</p>
             )}
             {nearest && !headsUp && <p className="calm-sub">{t.nearestAhead(formatKm(nearest))}</p>}
+            {thenManja && <p className="calm-sub then-manja">{thenManja}</p>}
             <p className="calm-meta">
               <span className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? t.gpsOk : t.gpsSearching}</span>
               {zones.some((z) => z.demo) && <span className="demo-badge">{t.demoData}</span>}

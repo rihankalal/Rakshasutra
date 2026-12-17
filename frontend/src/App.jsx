@@ -6,6 +6,7 @@ import { ICONS, Icon } from './icons.jsx'
 import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
 import RouteSearch from './RouteSearch.jsx'
+import FirstRun from './FirstRun.jsx'
 import { compactAttribution, styleUrl } from './mapStyle.js'
 import { getRoute, zonesOnRoute } from './route.js'
 import { LANGS, STRINGS, saveLang, savedLang, timeAgo } from './strings.js'
@@ -65,7 +66,7 @@ function popupContent(z, t) {
     body.append(img)
   }
   const title = document.createElement('strong')
-  title.textContent = `${t[z.type]} · ${t.reports(z.count)}`
+  title.textContent = `${t[z.type]} · ${t.reports(z.count)}${z.count < 2 ? ` · ${t.unconfirmed}` : ''}`
   const meta = document.createElement('span')
   meta.textContent = t.lastReport(timeAgo(t, z.updated_at))
   const area = document.createElement('span')
@@ -93,6 +94,7 @@ export default function App() {
   const [riding, setRiding] = useState(null) // null, 'live' or 'demo'
   const [toast, setToast] = useState('')
   const [lang, setLang] = useState(savedLang)
+  const [introDone, setIntroDone] = useState(() => DEMO_POS !== null || localStorage.getItem('dor-intro-ok') === '1')
   const [route, setRoute] = useState(null) // { place, line, metres, seconds }
   const destPin = useRef(null)
   const sheetEl = useRef(null)
@@ -118,16 +120,21 @@ export default function App() {
     showToast(merged ? t.merged(zone.count) : t.zoneAdded)
   }
 
-  // Ask for the location right away instead of waiting for the map to load,
-  // so the status line and reports work sooner on a slow network
+  // Ask for the location once the rider has read the first screen (not before, so the
+  // browser's prompt comes with a reason), and without waiting for the map to load
   useEffect(() => {
-    if (DEMO_POS) return
+    if (DEMO_POS || !introDone) return
     navigator.geolocation?.getCurrentPosition(
       (p) => setPosition((old) => old ?? [p.coords.longitude, p.coords.latitude]),
       () => {}, // errors are shown by the map's locate control
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
     )
-  }, [])
+  }, [introDone])
+
+  // Blue dot and accuracy halo, once the map is ready and the rider has said yes
+  useEffect(() => {
+    if (mapReady && introDone && !DEMO_POS) geo.current.trigger()
+  }, [mapReady, introDone])
 
   async function planRoute(place) {
     const from = DEMO_POS ?? position
@@ -187,8 +194,6 @@ export default function App() {
         m.jumpTo({ center: DEMO_POS, zoom: 14.5 })
         new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'demo-me' }) })
           .setLngLat(DEMO_POS).addTo(m)
-      } else {
-        geo.current.trigger()
       }
     })
     map.current = m
@@ -250,6 +255,21 @@ export default function App() {
       map.current.fitBounds(bounds, { padding: { top: 140, bottom, left: 40, right: 40 }, maxZoom: 16 })
     }
   }, [route, mapReady])
+
+  // Hide zone markers that fall behind the sheet, so none looks cut off at its edge
+  useEffect(() => {
+    if (!mapReady) return
+    const m = map.current
+    const hideUnderSheet = () => {
+      const limit = m.getContainer().clientHeight - (sheetEl.current?.offsetHeight ?? 0) - 24
+      labels.current.forEach((marker) => {
+        marker.getElement().style.visibility = m.project(marker.getLngLat()).y > limit ? 'hidden' : ''
+      })
+    }
+    hideUnderSheet()
+    m.on('move', hideUnderSheet)
+    return () => m.off('move', hideUnderSheet)
+  }, [mapReady, zones, sheetH, t])
 
   // Keep map controls (attribution) just above the sheet, whatever its height
   useEffect(() => {
@@ -343,6 +363,9 @@ export default function App() {
           </div>
         )}
       </footer>
+      {!introDone && (
+        <FirstRun t={t} lang={lang} onLang={chooseLang} onDone={() => { localStorage.setItem('dor-intro-ok', '1'); setIntroDone(true) }} />
+      )}
       {riding && <RideMode zones={zones} routeLine={route?.line} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
   )

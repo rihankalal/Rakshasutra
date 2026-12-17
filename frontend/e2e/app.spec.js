@@ -27,6 +27,35 @@ async function fakeApi(page, zones = ZONES) {
 
 test.use({ geolocation: START, permissions: ['geolocation'], viewport: { width: 390, height: 844 } })
 
+// Every test except the first-run ones starts as a returning rider
+test.beforeEach(async ({ page }, info) => {
+  if (!info.title.startsWith('first run')) await page.addInitScript(() => localStorage.setItem('dor-intro-ok', '1'))
+})
+
+test('first run: safety notice first, location asked only after "Got it"', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.getByRole('dialog')).toContainText('may be wrong')
+  await page.waitForTimeout(1500)
+  await expect(page.locator('.status')).toContainText('finding you') // not asked yet
+  await page.getByRole('button', { name: 'Got it, allow location' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.status')).toContainText('Nearest')
+  await page.reload()
+  await expect(page.getByRole('dialog')).toHaveCount(0) // shown once
+})
+
+test.describe('location refused', () => {
+  test.use({ permissions: [] })
+  test('first run: saying no shows how to fix it', async ({ page }) => {
+    await fakeApi(page)
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Got it, allow location' }).click()
+    await expect(page.locator('.status')).toContainText('Location is blocked')
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  })
+})
+
 test('home shows the nearest hazard and the legend', async ({ page }) => {
   await fakeApi(page)
   await page.goto('/')
@@ -105,8 +134,12 @@ test('live ride: alert at 300 m, stronger at 100 m, clears after passing', async
   await expect(ride.locator('.calm')).toContainText('Kites ahead') // heads-up under 500 m
   await context.setGeolocation({ latitude: 18.5270, longitude: 73.8553 })
   await expect(ride.locator('.ride-alert.kite')).toContainText('KITES FLYING')
+  await expect(ride.locator('.ride-alert .then')).toContainText('Then manja in 1.2 km') // plan ahead
+  const fill = () => ride.locator('.dist-bar span').evaluate((e) => parseFloat(e.style.width))
+  const far = await fill()
   await context.setGeolocation({ latitude: 18.5253, longitude: 73.8553 })
   await expect(ride.locator('.ride-alert.kite.close')).toBeVisible()
+  expect(await fill()).toBeGreaterThan(far) // the bar fills up as you get closer
   // ride on past the zone
   for (const lat of [18.5235, 18.5220]) {
     await context.setGeolocation({ latitude: lat, longitude: 73.8553 })
@@ -165,7 +198,7 @@ test('opens offline with the last zones it saw', async ({ page, context }) => {
   await page.unrouteAll()
   await context.setOffline(true)
   await page.reload()
-  await expect(page.locator('.notice')).toContainText('No internet')
+  await expect(page.locator('.notice')).toContainText('zones may be out of date')
   await expect(page.locator('.status')).toContainText('Nearest: Manja on road · 1.6 km') // manja outranks closer kites
 })
 
