@@ -37,7 +37,7 @@ export const fillColor = [
 ]
 
 // Older reports fade: fill 0.35 when fresh down to 0.1 near expiry
-export const fillOpacity = ['+', 0.1, ['*', 0.25, ['get', 'fresh']]]
+export const fillOpacity = ['+', 0.08, ['*', 0.12, ['get', 'fresh']]] // at most 20%, so street names show through
 
 // A zone covers 150 m around its spot (the API merge radius). In Pune one pixel is ~74200 / 2^zoom metres,
 // so 150 m is 132 px at zoom 16. Below zoom 13, keep a minimum size so zones stay visible zoomed out.

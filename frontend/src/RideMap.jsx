@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
-import { styleUrl } from './mapStyle.js'
+import { compactAttribution, styleUrl } from './mapStyle.js'
 import { fillColor, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const EMPTY = { type: 'FeatureCollection', features: [] }
@@ -20,8 +20,9 @@ export default function RideMap({ zones, fix, routeLine, alerting = false }) {
   useEffect(() => {
     const m = new maplibregl.Map({
       container: el.current, style: styleUrl('Dark'), center: [73.8567, 18.5204], zoom: 14,
-      interactive: false, attributionControl: { compact: true },
+      interactive: false, attributionControl: false,
     })
+    m.addControl(compactAttribution(), 'top-right')
     m.on('load', () => {
       m.addSource('route', { type: 'geojson', data: EMPTY })
       m.addLayer({
@@ -33,7 +34,7 @@ export default function RideMap({ zones, fix, routeLine, alerting = false }) {
       m.addLayer({
         id: 'zones', type: 'circle', source: 'zones',
         paint: {
-          'circle-radius': zoneRadiusPx, 'circle-color': fillColor, 'circle-opacity': 0.35,
+          'circle-radius': zoneRadiusPx, 'circle-color': fillColor, 'circle-opacity': 0.2,
           'circle-stroke-color': fillColor, 'circle-stroke-width': 3,
         },
       })

@@ -30,7 +30,7 @@ test.use({ geolocation: START, permissions: ['geolocation'], viewport: { width: 
 test('home shows the nearest hazard and the legend', async ({ page }) => {
   await fakeApi(page)
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('Kites flying · 720 m away')
+  await expect(page.locator('.status')).toContainText('Manja on road · 1.6 km')
   await expect(page.locator('.demo-ride')).toHaveCount(0) // not on the normal link
   await page.locator('.handle').click()
   await expect(page.locator('.legend')).toContainText('Manja on road')
@@ -48,7 +48,7 @@ test('manja nearby is shown first, even if a kite zone is closer', async ({ page
   await context.setGeolocation({ latitude: 18.5195, longitude: 73.8553 }) // 300 m to manja, 500 m to kites
   await fakeApi(page)
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('Manja on road · 330 m away')
+  await expect(page.locator('.status')).toContainText('Manja on road · 330 m')
 })
 
 test('no zones nearby says so', async ({ page }) => {
@@ -71,7 +71,7 @@ test('language switch changes the text and is remembered', async ({ page }) => {
 test('a report can be undone and then is never sent', async ({ page }) => {
   const calls = await fakeApi(page)
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('away')
+  await expect(page.locator('.status')).toContainText('Nearest')
   await page.getByRole('button', { name: 'Kites here' }).click()
   await page.getByRole('button', { name: 'Undo' }).click()
   await page.waitForTimeout(6000)
@@ -81,7 +81,7 @@ test('a report can be undone and then is never sent', async ({ page }) => {
 test('a report is sent after 5 seconds with the rider position', async ({ page }) => {
   const calls = await fakeApi(page)
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('away')
+  await expect(page.locator('.status')).toContainText('Nearest')
   await page.getByRole('button', { name: 'Manja here' }).click()
   await expect(page.getByText('Zone added')).toBeVisible({ timeout: 8000 })
   expect(calls.reports).toHaveLength(1)
@@ -159,14 +159,21 @@ test('demo ride shows both alerts without GPS and sends no votes', async ({ page
 test('opens offline with the last zones it saw', async ({ page, context }) => {
   await fakeApi(page)
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('away')
+  await expect(page.locator('.status')).toContainText('Nearest')
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.reload()
   await page.unrouteAll()
   await context.setOffline(true)
   await page.reload()
   await expect(page.locator('.notice')).toContainText('No internet')
-  await expect(page.locator('.status')).toContainText('Kites flying · 720 m away')
+  await expect(page.locator('.status')).toContainText('Nearest: Manja on road · 1.6 km') // manja outranks closer kites
+})
+
+test('manja up to 2 km away outranks closer kites in the headline', async ({ page, context }) => {
+  await context.setGeolocation({ latitude: 18.5270, longitude: 73.8553 }) // kites 280 m, manja 1.2 km
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Nearest: Manja on road · 1.2 km')
 })
 
 test('where to: search a place in Pune, draw the route, count zones on it', async ({ page }) => {
@@ -182,15 +189,14 @@ test('where to: search a place in Pune, draw the route, count zones on it', asyn
     Legs: [{ Geometry: { LineString: [[73.8553, 18.5310], [73.8553, 18.5010]] } }],
   }] } }))
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('away')
+  await expect(page.locator('.status')).toContainText('Nearest')
   await page.getByRole('searchbox').fill('Swargate')
   await page.getByRole('button', { name: 'Go' }).click()
   await page.getByRole('button', { name: /Swargate/ }).click()
   expect(searched.Filter.BoundingBox).toBeDefined() // limited to Pune
   const card = page.locator('.route-card')
   await expect(card).toContainText('To Swargate · 9 min · 3.3 km')
-  await expect(card).toContainText('On your route: 1 manja, 1 kite zone')
-  await expect(card).toContainText('Kites in 720 m · Manja in 1.6 km')
+  await expect(card).toContainText('On your route: kites in 720 m, manja in 1.6 km')
   await expect(card).toHaveClass(/string/)
   await page.getByRole('button', { name: 'Clear route' }).click()
   await expect(card).toHaveCount(0)
@@ -204,7 +210,7 @@ test('route with no zones on it says so', async ({ page }) => {
     Summary: { Distance: 900, Duration: 120 }, Legs: [{ Geometry: { LineString: [[73.8553, 18.5310], [73.8470, 18.5310]] } }],
   }] } }))
   await page.goto('/')
-  await expect(page.locator('.status')).toContainText('away')
+  await expect(page.locator('.status')).toContainText('Nearest')
   await page.getByRole('searchbox').fill('Shivajinagar')
   await page.getByRole('button', { name: 'Go' }).click()
   await page.getByRole('button', { name: /Shivajinagar/ }).click()

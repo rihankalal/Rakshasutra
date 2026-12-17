@@ -6,7 +6,7 @@ import { ICONS, Icon } from './icons.jsx'
 import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
 import RouteSearch from './RouteSearch.jsx'
-import { styleUrl } from './mapStyle.js'
+import { compactAttribution, styleUrl } from './mapStyle.js'
 import { getRoute, zonesOnRoute } from './route.js'
 import { LANGS, STRINGS, saveLang, savedLang, timeAgo } from './strings.js'
 import { NEAR_M, distanceM, fillColor, fillOpacity, freshness, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
@@ -34,13 +34,13 @@ function formatDistance(m) {
   return m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`
 }
 
-/** The hazard to put first: any string zone within 500 m, otherwise the nearest zone. */
+/** The hazard to put first: manja outranks kites, so the nearest manja within 2 km, else the nearest kites. */
 function topHazard(zones, position) {
   const withD = zones
     .map((z) => ({ ...z, d: distanceM(position[1], position[0], z.lat, z.lng) }))
     .filter((z) => z.d <= NEAR_M)
     .sort((a, b) => a.d - b.d)
-  return withD.find((z) => z.type === 'string' && z.d <= 500) || withD[0] || null
+  return withD.find((z) => z.type === 'string') || withD[0] || null
 }
 
 /** A circle of radius m around a zone, as a GeoJSON polygon, to show its area on tap. */
@@ -141,7 +141,8 @@ export default function App() {
 
   // Map setup
   useEffect(() => {
-    const m = new maplibregl.Map({ container: mapEl.current, style: styleUrl('Light'), center: PUNE, zoom: 12.5 })
+    const m = new maplibregl.Map({ container: mapEl.current, style: styleUrl('Light'), center: PUNE, zoom: 12.5, attributionControl: false })
+    m.addControl(compactAttribution(), 'bottom-left')
     // Blue dot + accuracy halo + "find me" button
     geo.current = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true, timeout: 15000 },
@@ -165,7 +166,7 @@ export default function App() {
         },
       })
       m.addSource('area', { type: 'geojson', data: EMPTY })
-      m.addLayer({ id: 'area', type: 'fill', source: 'area', paint: { 'fill-color': fillColor, 'fill-opacity': 0.2 } }, 'zones')
+      m.addLayer({ id: 'area', type: 'fill', source: 'area', paint: { 'fill-color': fillColor, 'fill-opacity': 0.04 } }, 'zones')
       m.addLayer({
         id: 'area-line', type: 'line', source: 'area',
         paint: { 'line-color': fillColor, 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
@@ -243,9 +244,9 @@ export default function App() {
     destPin.current?.remove()
     destPin.current = null
     if (line.length > 1) {
-      destPin.current = new maplibregl.Marker({ color: '#2563eb' }).setLngLat(line[line.length - 1]).addTo(map.current)
+      destPin.current = new maplibregl.Marker({ color: '#2563eb', className: 'dest-pin' }).setLngLat(line[line.length - 1]).addTo(map.current)
       const bounds = line.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(line[0], line[0]))
-      const bottom = (sheetEl.current?.offsetHeight ?? 300) + 40
+      const bottom = (sheetEl.current?.offsetHeight ?? 300) + 70 // room for the pin above the sheet
       map.current.fitBounds(bounds, { padding: { top: 140, bottom, left: 40, right: 40 }, maxZoom: 16 })
     }
   }, [route, mapReady])
@@ -259,13 +260,13 @@ export default function App() {
 
   const hasDemo = zones.some((z) => z.demo)
   const onRoute = route ? zonesOnRoute(zones, route.line) : []
-  const routeManja = onRoute.filter((z) => z.type === 'string').length
+  const routeManja = onRoute.some((z) => z.type === 'string')
   const firstManja = onRoute.find((z) => z.type === 'string')
   const firstKite = onRoute.find((z) => z.type === 'kite')
   const routeAhead = [
     firstManja && { at: firstManja.along, text: t.manjaIn(formatDistance(firstManja.along)) },
     firstKite && { at: firstKite.along, text: t.kitesIn(formatDistance(firstKite.along)) },
-  ].filter(Boolean).sort((a, b) => a.at - b.at).map((x) => x.text).join(' · ')
+  ].filter(Boolean).sort((a, b) => a.at - b.at).map((x) => x.text).join(', ')
   const hazard = position ? topHazard(zones, position) : null
 
   let status
@@ -318,11 +319,8 @@ export default function App() {
             <div>
               <p className="route-to">{t.routeTo(route.place.title, Math.max(1, Math.round(route.seconds / 60)), (route.metres / 1000).toFixed(1))}</p>
               <p className="route-zones">
-                {onRoute.length
-                  ? t.onRoute(routeManja, onRoute.length - routeManja)
-                  : <><Icon name="check" /> {t.routeClear}</>}
+                {onRoute.length ? t.onRoute(routeAhead) : <><Icon name="check" /> {t.routeClear}</>}
               </p>
-              {routeAhead && <p className="route-ahead">{routeAhead}</p>}
             </div>
             <button className="route-clear" aria-label={t.clearRoute} onClick={() => setRoute(null)}>✕</button>
           </div>
