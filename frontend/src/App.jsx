@@ -15,6 +15,7 @@ const STYLE_URL =
 const NAMES = { kite: 'Kites flying', string: 'Manja on road' }
 // ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
 const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
+const DEMO_POS = DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null
 
 function minutesAgo(ts) {
   const m = Math.round((Date.now() / 1000 - ts) / 60)
@@ -65,7 +66,7 @@ export default function App() {
   const geo = useRef(null)
   const [zones, setZones] = useState([])
   const [offline, setOffline] = useState(false)
-  const [position, setPosition] = useState(DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null)
+  const [position, setPosition] = useState(DEMO_POS)
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
   const [riding, setRiding] = useState(false)
@@ -84,7 +85,6 @@ export default function App() {
   }
 
   // Map setup
-  const position0 = useRef(position).current
   useEffect(() => {
     const m = new maplibregl.Map({ container: mapEl.current, style: STYLE_URL, center: PUNE, zoom: 12.5 })
     // Blue dot + accuracy halo + "find me" button
@@ -112,17 +112,17 @@ export default function App() {
         },
       })
       setMapReady(true)
-      if (position0) {
-        m.jumpTo({ center: position0, zoom: 14.5 })
+      if (DEMO_POS) {
+        m.jumpTo({ center: DEMO_POS, zoom: 14.5 })
         new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'demo-me' }) })
-          .setLngLat(position0).addTo(m)
+          .setLngLat(DEMO_POS).addTo(m)
       } else {
         geo.current.trigger()
       }
     })
     map.current = m
     return () => m.remove()
-  }, [position0])
+  }, [])
 
   // Load zones now and every 30 s; keep the last list if the network drops
   useEffect(() => {

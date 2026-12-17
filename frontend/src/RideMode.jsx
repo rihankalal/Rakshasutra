@@ -11,7 +11,8 @@ const AHEAD_DEG = 60 // a zone within ±60° of the direction of travel counts a
 const BEHIND_DEG = 110 // further off the direction of travel than this = behind
 const PASSED_M = 60 // a zone behind the rider and this far away is passed
 const MIN_MOVE_M = 25 // need this much movement to trust a computed heading (ignores GPS jitter)
-const GPS_STALE_MS = 30000 // no fix for this long = GPS lost
+const GPS_NUDGE_MS = 15000 // no fix for this long: ask the phone for one directly
+const GPS_LOST_MS = 45000 // no fix for this long (even after asking) = GPS lost
 const HOLD_MS = 1000 // press and hold End ride this long
 const BUZZ = { kite: [400], string: [800, 200, 800, 200, 800] }
 
@@ -60,6 +61,7 @@ export default function RideMode({ zones, onExit }) {
   const audio = useRef(null)
   const alerted = useRef(new Set())
   const lastFix = useRef(null)
+  const lastSeen = useRef(0) // when the last fix arrived (phone clock, not GPS clock)
   const slowSince = useRef(null)
 
   // Unlock audio on the tap that opened ride mode, and keep the screen on.
@@ -74,8 +76,8 @@ export default function RideMode({ zones, onExit }) {
 
   // GPS with speed (falls back to speed from the last two fixes).
   useEffect(() => {
-    const id = navigator.geolocation.watchPosition(
-      (p) => {
+    lastSeen.current = Date.now() // the ride starts the clock
+    function onFix(p) {
         const { latitude: lat, longitude: lng } = p.coords
         const prev = lastFix.current
         let speed = p.coords.speed
@@ -91,15 +93,21 @@ export default function RideMode({ zones, onExit }) {
         const next = { lat, lng, speed: speed ?? 0, t: p.timestamp, heading }
         if (moved) lastFix.current = next
         else lastFix.current = { ...lastFix.current, t: p.timestamp, speed: next.speed }
+        lastSeen.current = Date.now()
         setGpsError('')
         setFix(next)
-      },
-      () => setGpsError('lost'),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
-    )
-    // No fix for 30 s also counts as lost
+    }
+    // Only a blocked permission is fatal. Timeouts and "unavailable" blips are normal on phones
+    // (Android sends no update while you stand still), so the watchdog below decides "lost".
+    const onError = (e) => { if (e.code === 1) setGpsError('blocked') }
+    const id = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000 })
+    // Watchdog: nudge the phone after 15 s of silence; call it lost only after 45 s
     const stale = setInterval(() => {
-      if (lastFix.current && Date.now() - lastFix.current.t > GPS_STALE_MS) setGpsError('lost')
+      const quiet = Date.now() - lastSeen.current
+      if (quiet > GPS_NUDGE_MS) {
+        navigator.geolocation.getCurrentPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 })
+      }
+      if (quiet > GPS_LOST_MS) setGpsError((e) => e || 'lost')
     }, 5000)
     return () => { navigator.geolocation.clearWatch(id); clearInterval(stale) }
   }, [])
@@ -183,8 +191,10 @@ export default function RideMode({ zones, onExit }) {
       ) : (
         gpsError ? (
           <div className="ride-alert gps-lost" role="alert">
-            <strong>GPS LOST</strong>
-            <span className="say">Alerts paused. Move to open sky.</span>
+            <strong>{gpsError === 'blocked' ? 'LOCATION OFF' : 'GPS LOST'}</strong>
+            <span className="say">
+              {gpsError === 'blocked' ? 'Allow location for this site, then start the ride again.' : 'Alerts paused. Move to open sky.'}
+            </span>
           </div>
         ) : (
           <div className="calm">
