@@ -1,4 +1,4 @@
-// Zone helpers: geometry and the colour rule (purple = kites, red = string on road).
+// Zone helpers: geometry and the colour rule (amber = kites, red = string on road).
 
 export const NEAR_M = 2000 // "zones near you" counts this far
 
@@ -11,13 +11,20 @@ export function distanceM(lat1, lng1, lat2, lng2) {
   return 2 * r * Math.asin(Math.sqrt(a))
 }
 
+const ZONE_LIFE_S = 3 * 60 * 60
+
+/** 1 for a report just now, falling to 0 when the zone is about to expire. */
+export function freshness(zone) {
+  return Math.max(0, Math.min(1, 1 - (Date.now() / 1000 - zone.updated_at) / ZONE_LIFE_S))
+}
+
 export function zonesToGeoJSON(zones) {
   return {
     type: 'FeatureCollection',
     features: zones.map((z) => ({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [z.lng, z.lat] },
-      properties: { id: z.id, type: z.type, count: z.count },
+      properties: { id: z.id, type: z.type, count: z.count, fresh: freshness(z) },
     })),
   }
 }
@@ -26,13 +33,12 @@ export function zonesToGeoJSON(zones) {
 export const fillColor = [
   'case',
   ['==', ['get', 'type'], 'string'], '#dc2626',
-  ['step', ['get', 'count'], '#c4b5fd', 2, '#a855f7', 4, '#6b21a8'],
+  ['step', ['get', 'count'], '#fbbf24', 2, '#f59e0b', 4, '#d97706'],
 ]
 
-export function zoneLabel(zone) {
-  return zone.type === 'string' ? '⚠' : `🪁 ${zone.count}`
-}
+// Older reports fade: fill 0.35 when fresh down to 0.1 near expiry
+export const fillOpacity = ['+', 0.1, ['*', 0.25, ['get', 'fresh']]]
 
 // A zone is ~200 m wide. In Pune one pixel is ~148450 / 2^zoom metres, so a 100 m radius
 // is 44 px at zoom 16. Below that, keep a minimum size so zones stay visible zoomed out.
-export const zoneRadiusPx = ['interpolate', ['exponential', 2], ['zoom'], 10, 16, 13, 28, 16, 44, 20, 704]
+export const zoneRadiusPx = ['interpolate', ['exponential', 2], ['zoom'], 10, 9, 13, 16, 16, 44, 20, 704]

@@ -2,19 +2,60 @@ import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchZones } from './api.js'
-import ReportSheet from './ReportSheet.jsx'
+import { ICONS, Icon } from './icons.jsx'
+import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
-import { NEAR_M, distanceM, fillColor, zoneLabel, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
+import { NEAR_M, distanceM, fillColor, fillOpacity, freshness, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const PUNE = [73.8567, 18.5204]
 const REFRESH_MS = 30000
 const STYLE_URL =
   'https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Monochrome/descriptor' +
   `?key=${import.meta.env.VITE_LOCATION_API_KEY}&color-scheme=Light`
+const NAMES = { kite: 'Kites flying', string: 'String on road' }
+// ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
+const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
 
 function minutesAgo(ts) {
   const m = Math.round((Date.now() / 1000 - ts) / 60)
-  return m < 1 ? 'just now' : `${m} min ago`
+  if (m < 1) return 'just now'
+  return m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`
+}
+
+function formatDistance(m) {
+  return m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`
+}
+
+/** The hazard to put first: any string zone within 500 m, otherwise the nearest zone. */
+function topHazard(zones, position) {
+  const withD = zones
+    .map((z) => ({ ...z, d: distanceM(position[1], position[0], z.lat, z.lng) }))
+    .filter((z) => z.d <= NEAR_M)
+    .sort((a, b) => a.d - b.d)
+  return withD.find((z) => z.type === 'string' && z.d <= 500) || withD[0] || null
+}
+
+function popupContent(z) {
+  const body = document.createElement('div')
+  body.className = 'popup'
+  if (z.photo_url) {
+    const img = document.createElement('img')
+    img.className = 'zone-photo'
+    img.alt = 'Photo from a rider'
+    img.src = z.photo_url
+    body.append(img)
+  }
+  const title = document.createElement('strong')
+  title.textContent = NAMES[z.type]
+  const meta = document.createElement('span')
+  meta.textContent = `Last report ${minutesAgo(z.updated_at)} · ${z.count} report${z.count > 1 ? 's' : ''}`
+  body.append(title, meta)
+  if (z.demo) {
+    const demo = document.createElement('em')
+    demo.textContent = 'Demo data'
+    body.append(demo)
+  }
+  return body
 }
 
 export default function App() {
@@ -24,25 +65,29 @@ export default function App() {
   const geo = useRef(null)
   const [zones, setZones] = useState([])
   const [offline, setOffline] = useState(false)
-  const [position, setPosition] = useState(null)
+  const [position, setPosition] = useState(DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null)
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
-  const [reporting, setReporting] = useState(false)
   const [riding, setRiding] = useState(false)
   const [toast, setToast] = useState('')
+  const toastTimer = useRef(null)
+
+  function showToast(text) {
+    setToast(text)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(''), 4000)
+  }
 
   function onReportSent(zone, merged) {
-    setReporting(false)
     setZones((list) => [...list.filter((z) => z.id !== zone.id), zone])
-    setToast(merged ? `Added to a zone · ${zone.count} reports · expires in 3 h` : 'Zone added · expires in 3 h')
-    setTimeout(() => setToast(''), 4000)
+    showToast(merged ? `Added to a zone · ${zone.count} reports · expires in 3 h` : 'Zone added · expires in 3 h')
   }
 
   // Map setup
+  const position0 = useRef(position).current
   useEffect(() => {
     const m = new maplibregl.Map({ container: mapEl.current, style: STYLE_URL, center: PUNE, zoom: 12.5 })
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-    // Blue dot + accuracy circle + "find me" button
+    // Blue dot + accuracy halo + "find me" button
     geo.current = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true, timeout: 15000 },
       trackUserLocation: true,
@@ -60,17 +105,24 @@ export default function App() {
         paint: {
           'circle-radius': zoneRadiusPx,
           'circle-color': fillColor,
-          'circle-opacity': 0.4,
+          'circle-opacity': fillOpacity,
           'circle-stroke-color': fillColor,
-          'circle-stroke-width': ['case', ['==', ['get', 'type'], 'string'], 3, 1.5],
+          'circle-stroke-opacity': ['+', 0.3, ['*', 0.7, ['get', 'fresh']]],
+          'circle-stroke-width': ['case', ['==', ['get', 'type'], 'string'], 2.5, 1.5],
         },
       })
       setMapReady(true)
-      geo.current.trigger()
+      if (position0) {
+        m.jumpTo({ center: position0, zoom: 14.5 })
+        new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'demo-me' }) })
+          .setLngLat(position0).addTo(m)
+      } else {
+        geo.current.trigger()
+      }
     })
     map.current = m
     return () => m.remove()
-  }, [])
+  }, [position0])
 
   // Load zones now and every 30 s; keep the last list if the network drops
   useEffect(() => {
@@ -84,7 +136,7 @@ export default function App() {
     return () => { alive = false; clearInterval(timer) }
   }, [])
 
-  // Draw zones: circles in the GeoJSON layer, icon + count as HTML labels
+  // Draw zones: circles in the GeoJSON layer, icon (+ count for kites) as HTML labels
   useEffect(() => {
     if (!mapReady) return
     map.current.getSource('zones').setData(zonesToGeoJSON(zones))
@@ -92,66 +144,56 @@ export default function App() {
     labels.current = zones.map((z) => {
       const el = document.createElement('div')
       el.className = `zone-label ${z.type}${z.type === 'string' || z.count >= 4 ? ' hot' : ''}`
-      el.textContent = zoneLabel(z)
-      const what = z.type === 'string' ? 'String on road' : 'Kites flying'
-      const body = document.createElement('div')
-      body.innerHTML =
-        `<strong>${what}</strong><br>${z.count} report${z.count > 1 ? 's' : ''} · last ${minutesAgo(z.updated_at)}` +
-        (z.demo ? '<br><em>Demo data</em>' : '')
-      if (z.photo_url) {
-        const img = document.createElement('img')
-        img.className = 'zone-photo'
-        img.alt = 'Photo from a rider'
-        img.src = z.photo_url
-        body.prepend(img)
-      }
-      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setDOMContent(body)
+      el.style.opacity = String(0.55 + 0.45 * freshness(z))
+      el.innerHTML = ICONS[z.type] + (z.type === 'kite' ? `<span>${Number(z.count)}</span>` : '')
+      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setDOMContent(popupContent(z))
       return new maplibregl.Marker({ element: el }).setLngLat([z.lng, z.lat]).setPopup(popup).addTo(map.current)
     })
   }, [zones, mapReady])
 
-  const near = position
-    ? zones.filter((z) => distanceM(position[1], position[0], z.lat, z.lng) <= NEAR_M).length
-    : null
   const hasDemo = zones.some((z) => z.demo)
+  const hazard = position ? topHazard(zones, position) : null
 
   let status
-  if (gpsError) status = gpsError
-  else if (near === null) status = `${zones.length} active zone${zones.length === 1 ? '' : 's'} in Pune`
-  else if (near === 0) status = 'No kite zones near you. Ride safe.'
-  else status = `${near} zone${near === 1 ? '' : 's'} near you`
+  if (gpsError) {
+    status = <span className="status-text">{gpsError}</span>
+  } else if (!position) {
+    status = <span className="status-text">{zones.length} active zones in Pune · finding you…</span>
+  } else if (!hazard) {
+    status = <span className="status-text calm"><Icon name="check" /> No reports within 2 km</span>
+  } else {
+    status = (
+      <span className={`status-text hazard ${hazard.type}`}>
+        <Icon name={hazard.type} /> {NAMES[hazard.type]} · {formatDistance(hazard.d)} away
+      </span>
+    )
+  }
 
   return (
     <div className="app">
       <div ref={mapEl} className="map" />
       <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden>🪁</span>
-          <div>
-            <h1>Dor Alert</h1>
-            <p>See the dor before it sees you</p>
-          </div>
-        </div>
+        <span className="brand"><Icon name="kite" /> Dor Alert</span>
         {hasDemo && <span className="pill">Demo data</span>}
       </header>
       {offline && <div className="notice">No internet, showing last known zones</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
       <footer className="sheet">
         <div className="status">
-          <span>{status}</span>
+          {status}
           {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>Retry</button>}
         </div>
+        <button className="ride-btn" onClick={() => setRiding(true)}>
+          <Icon name="ride" /> Start ride
+        </button>
+        <QuickReport position={position} onSent={onReportSent} onMessage={showToast} />
         <div className="legend">
-          <span><i className="dot kite" /> Kites flying</span>
-          <span><i className="dot string" /> String on road</span>
-        </div>
-        <div className="actions">
-          <button className="primary big" onClick={() => setRiding(true)}>🏍 Ride</button>
-          <button className="primary big" onClick={() => setReporting(true)}>🪁 Report</button>
+          <span className="kite"><Icon name="kite" /> Kites flying</span>
+          <span className="string"><Icon name="string" /> String on road</span>
+          <span>Faded = older report</span>
         </div>
       </footer>
       {riding && <RideMode zones={zones} onExit={() => setRiding(false)} />}
-      {reporting && <ReportSheet position={position} onClose={() => setReporting(false)} onSent={onReportSent} />}
     </div>
   )
 }

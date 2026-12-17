@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { sendVote } from './api.js'
+import { Icon } from './icons.jsx'
 import { distanceM } from './zones.js'
 
 const ALERT_M = 300 // warn when a zone centre is this close
@@ -175,7 +176,7 @@ export default function RideMode({ zones, onExit }) {
 
       {urgent ? (
         <div className={`ride-alert ${urgent.type}`} role="alert">
-          {urgent.type === 'string' ? <><span className="big-icon">⚠</span><strong>STRING ON ROAD</strong></> : <><span className="big-icon">🪁</span><strong>KITES FLYING</strong></>}
+          {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>STRING ON ROAD</strong></> : <><Icon name="kite" className="big-icon" /><strong>KITES FLYING</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
           <span className="say">{urgent.type === 'string' ? 'Slow down now, cover your neck' : 'Slow down, cover your neck'}</span>
         </div>
