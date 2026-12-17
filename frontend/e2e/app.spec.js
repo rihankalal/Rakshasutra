@@ -11,6 +11,8 @@ const START = { latitude: 18.5310, longitude: 73.8553 } // 720 m north of the ki
 
 async function fakeApi(page, zones = ZONES) {
   const calls = { reports: [], votes: [] }
+  // a blank map style, so tests don't depend on map tiles or the map key
+  await page.route(/maps\.geo.*descriptor/, (r) => r.fulfill({ json: { version: 8, sources: {}, layers: [] } }))
   await page.route(/execute-api.*\/zones$/, (r) => r.fulfill({ json: { zones } }))
   await page.route(/execute-api.*\/reports$/, (r) => {
     calls.reports.push(r.request().postDataJSON())
@@ -29,7 +31,17 @@ test('home shows the nearest hazard and the legend', async ({ page }) => {
   await fakeApi(page)
   await page.goto('/')
   await expect(page.locator('.status')).toContainText('Kites flying · 720 m away')
+  await expect(page.locator('.demo-ride')).toHaveCount(0) // not on the normal link
+  await page.locator('.handle').click()
   await expect(page.locator('.legend')).toContainText('Manja on road')
+})
+
+test('tapping a zone says how many reports it has', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.locator('.zone-label.kite').click()
+  await expect(page.locator('.popup')).toContainText('Kites flying · 3 reports')
+  await expect(page.locator('.popup')).toContainText('150 m')
 })
 
 test('manja nearby is shown first, even if a kite zone is closer', async ({ page, context }) => {
@@ -126,7 +138,8 @@ test('ending a ride needs a 1 second hold, and asks about zones passed', async (
 test('demo ride shows both alerts without GPS and sends no votes', async ({ page }) => {
   await page.clock.install()
   const calls = await fakeApi(page)
-  await page.goto('/')
+  await page.goto('/?demo')
+  await page.locator('.handle').click() // the demo button sits in the expanded sheet
   await page.locator('.demo-ride').click()
   await expect(page.locator('.ride')).toContainText('Demo ride')
   const seen = new Set()
@@ -171,11 +184,12 @@ test('where to: search a place in Pune, draw the route, count zones on it', asyn
   await expect(page.locator('.status')).toContainText('away')
   await page.getByRole('searchbox').fill('Swargate')
   await page.getByRole('button', { name: 'Go' }).click()
-  expect(searched.Filter.BoundingBox).toBeDefined() // limited to Pune
   await page.getByRole('button', { name: /Swargate/ }).click()
+  expect(searched.Filter.BoundingBox).toBeDefined() // limited to Pune
   const card = page.locator('.route-card')
   await expect(card).toContainText('To Swargate · 9 min · 3.3 km')
   await expect(card).toContainText('On your route: 1 manja, 1 kite zone')
+  await expect(card).toContainText('Kites in 720 m · Manja in 1.6 km')
   await expect(card).toHaveClass(/string/)
   await page.getByRole('button', { name: 'Clear route' }).click()
   await expect(card).toHaveCount(0)

@@ -54,22 +54,32 @@ export async function getRoute(from, to) {
   }
 }
 
-/** Shortest distance in metres from a point to a line of [lng, lat] points (flat-earth, fine within a city). */
-export function distanceToLineM(lng, lat, line) {
+/**
+ * Where a point sits relative to a line of [lng, lat] points (flat-earth maths, fine within a city):
+ * { off: metres from the line, along: metres from the line's start to the closest spot on it }
+ */
+export function placeOnLine(lng, lat, line) {
   const kx = 111320 * Math.cos((lat * Math.PI) / 180)
   const ky = 110540
-  let best = Infinity
+  let best = { off: Infinity, along: 0 }
+  let walked = 0
   for (let i = 1; i < line.length; i++) {
     const ax = (line[i - 1][0] - lng) * kx, ay = (line[i - 1][1] - lat) * ky
     const bx = (line[i][0] - lng) * kx, by = (line[i][1] - lat) * ky
     const dx = bx - ax, dy = by - ay
-    const len2 = dx * dx + dy * dy
-    const s = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0
-    best = Math.min(best, Math.hypot(ax + s * dx, ay + s * dy))
+    const len = Math.hypot(dx, dy)
+    const s = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (len * len))) : 0
+    const off = Math.hypot(ax + s * dx, ay + s * dy)
+    if (off < best.off) best = { off, along: walked + s * len }
+    walked += len
   }
   return best
 }
 
+/** Zones within ON_ROUTE_M of the route, in the order you reach them, each with `along` in metres. */
 export function zonesOnRoute(zones, line) {
-  return zones.filter((z) => distanceToLineM(z.lng, z.lat, line) <= ON_ROUTE_M)
+  return zones
+    .map((z) => ({ ...z, ...placeOnLine(z.lng, z.lat, line) }))
+    .filter((z) => z.off <= ON_ROUTE_M)
+    .sort((a, b) => a.along - b.along)
 }

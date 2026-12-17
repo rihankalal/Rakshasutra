@@ -34,8 +34,9 @@ button { font-family: inherit; }
 
 /* Bottom sheet: warning first, one main action */
 .sheet {
-  position: absolute; left: 10px; right: 10px; bottom: 30px;
-  padding: 14px; border-radius: 18px; background: #fff; box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.14);
+  z-index: 3; /* above map controls, so the Undo bubble is never covered */
+  position: absolute; left: 10px; right: 10px; bottom: 10px;
+  padding: 6px 14px 14px; border-radius: 18px; background: #fff; box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.14);
 }
 .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .status-text { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
@@ -52,7 +53,7 @@ button { font-family: inherit; }
 .report-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .secondary {
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  border: 2px solid; border-radius: 12px; padding: 11px 8px; background: #fff; font-size: 16px; font-weight: 700; cursor: pointer;
+  border: 2px solid; border-radius: 12px; padding: 11px 8px; min-height: 54px; background: #fff; font-size: 16px; font-weight: 700; cursor: pointer;
 }
 .secondary.kite { border-color: var(--kite); color: var(--kite-dark); }
 .secondary.string { border-color: var(--string); color: #b91c1c; }
@@ -105,7 +106,7 @@ button { font-family: inherit; }
 }
 .ride-top { display: flex; justify-content: space-between; align-items: center; font-size: 18px; font-weight: 700; color: #d1d5db; }
 .lang { display: flex; border: 1px solid #4b5563; border-radius: 10px; overflow: hidden; }
-.lang button { border: 0; background: none; color: #9ca3af; font-size: 16px; padding: 8px 14px; }
+.lang button { border: 0; background: none; color: #9ca3af; font-size: 16px; padding: 8px 11px; }
 .lang button.on { background: #fff; color: #000; font-weight: 700; }
 .ride-alert {
   flex: 1; margin: 0 -16px; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -172,7 +173,7 @@ button { font-family: inherit; }
 
 .top-right { display: flex; align-items: center; gap: 6px; }
 .lang-switch { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
-.lang-switch button { border: 0; background: none; padding: 4px 7px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.lang-switch button { border: 0; background: none; padding: 5px 9px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .lang-switch button.on { background: #111827; color: #fff; }
 .ride-alert strong { overflow-wrap: anywhere; }
 
@@ -199,8 +200,17 @@ button { font-family: inherit; }
 .route-card.kite { background: #fffbeb; border-left-color: var(--kite); }
 .route-card.string { background: #fef2f2; border-left-color: var(--string); }
 .route-card p { margin: 0; }
-.route-to { font-size: 13px; color: var(--muted); }
+.route-to { font-size: 14px; font-weight: 600; color: #374151; }
 .route-zones { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; }
 .route-card.string .route-zones { color: #b91c1c; }
 .route-card.kite .route-zones { color: var(--kite-dark); }
 .route-clear { border: 0; background: none; font-size: 18px; color: var(--muted); padding: 6px; }
+
+/* Sheet handle: tap or swipe up/down to show the legend */
+.handle { display: block; width: 100%; height: 22px; margin-bottom: 4px; border: 0; background: none; cursor: pointer; touch-action: none; position: relative; }
+.handle::before { content: ''; position: absolute; left: 50%; top: 8px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: #d1d5db; }
+.more { margin-top: 2px; }
+.route-ahead { font-size: 14px; font-weight: 600; color: #374151; margin-top: 2px !important; }
+.popup-area { color: #374151; font-size: 12px; }
+/* Map attribution sits on the map just above the sheet, never on its edge */
+.app .maplibregl-ctrl-bottom-right, .app .maplibregl-ctrl-bottom-left { bottom: calc(var(--sheet-h, 0px) + 14px); }

@@ -18,6 +18,9 @@ const STYLE_URL =
 // ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
 const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
 const DEMO_POS = DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null
+// The demo-ride button is for judges and the video: shown on ?at= or ?demo links only
+const SHOW_DEMO_RIDE = DEMO_POS !== null || new URLSearchParams(location.search).has('demo')
+const ZONE_AREA_M = 150 // same as the merge radius in the API
 
 /** Last zones seen online, minus any that have expired since. */
 function cachedZones() {
@@ -42,6 +45,17 @@ function topHazard(zones, position) {
   return withD.find((z) => z.type === 'string' && z.d <= 500) || withD[0] || null
 }
 
+/** A circle of radius m around a zone, as a GeoJSON polygon, to show its area on tap. */
+function circle(z, m) {
+  const ring = Array.from({ length: 49 }, (_, i) => {
+    const a = (i / 48) * 2 * Math.PI
+    return [z.lng + (m * Math.cos(a)) / (111320 * Math.cos((z.lat * Math.PI) / 180)), z.lat + (m * Math.sin(a)) / 110540]
+  })
+  return { type: 'Feature', properties: { type: z.type, count: z.count }, geometry: { type: 'Polygon', coordinates: [ring] } }
+}
+
+const EMPTY = { type: 'FeatureCollection', features: [] }
+
 function popupContent(z, t) {
   const body = document.createElement('div')
   body.className = 'popup'
@@ -53,10 +67,13 @@ function popupContent(z, t) {
     body.append(img)
   }
   const title = document.createElement('strong')
-  title.textContent = t[z.type]
+  title.textContent = `${t[z.type]} · ${t.reports(z.count)}`
   const meta = document.createElement('span')
-  meta.textContent = t.lastReport(timeAgo(t, z.updated_at), z.count)
-  body.append(title, meta)
+  meta.textContent = t.lastReport(timeAgo(t, z.updated_at))
+  const area = document.createElement('span')
+  area.className = 'popup-area'
+  area.textContent = t.area
+  body.append(title, meta, area)
   if (z.demo) {
     const demo = document.createElement('em')
     demo.textContent = t.demoData
@@ -80,6 +97,10 @@ export default function App() {
   const [lang, setLang] = useState(savedLang)
   const [route, setRoute] = useState(null) // { place, line, metres, seconds }
   const destPin = useRef(null)
+  const sheetEl = useRef(null)
+  const swipe = useRef(null) // pointer-down y, to tell a swipe on the handle from a tap
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetH, setSheetH] = useState(0)
   const t = STRINGS[lang]
 
   function chooseLang(l) {
@@ -145,7 +166,13 @@ export default function App() {
           'circle-stroke-width': ['case', ['==', ['get', 'type'], 'string'], 2.5, 1.5],
         },
       })
-      m.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addSource('area', { type: 'geojson', data: EMPTY })
+      m.addLayer({ id: 'area', type: 'fill', source: 'area', paint: { 'fill-color': fillColor, 'fill-opacity': 0.2 } }, 'zones')
+      m.addLayer({
+        id: 'area-line', type: 'line', source: 'area',
+        paint: { 'line-color': fillColor, 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
+      }, 'zones')
+      m.addSource('route', { type: 'geojson', data: EMPTY })
       m.addLayer({
         id: 'route-casing', type: 'line', source: 'route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
@@ -197,6 +224,12 @@ export default function App() {
       el.style.opacity = String(0.55 + 0.45 * freshness(z))
       el.innerHTML = ICONS[z.type] + (z.type === 'kite' ? `<span>${Number(z.count)}</span>` : '')
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setDOMContent(popupContent(z, t))
+      popup.on('open', () => {
+        map.current.getSource('area')?.setData({ type: 'FeatureCollection', features: [circle(z, ZONE_AREA_M)] })
+        // zoom in enough to see the zone's real size
+        if (map.current.getZoom() < 15.5) map.current.easeTo({ center: [z.lng, z.lat], zoom: 15.5 })
+      })
+      popup.on('close', () => map.current.getSource('area')?.setData(EMPTY))
       return new maplibregl.Marker({ element: el }).setLngLat([z.lng, z.lat]).setPopup(popup).addTo(map.current)
     })
   }, [zones, mapReady, t])
@@ -214,13 +247,27 @@ export default function App() {
     if (line.length > 1) {
       destPin.current = new maplibregl.Marker({ color: '#2563eb' }).setLngLat(line[line.length - 1]).addTo(map.current)
       const bounds = line.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(line[0], line[0]))
-      map.current.fitBounds(bounds, { padding: { top: 120, bottom: 380, left: 40, right: 40 }, maxZoom: 16 })
+      const bottom = (sheetEl.current?.offsetHeight ?? 300) + 40
+      map.current.fitBounds(bounds, { padding: { top: 140, bottom, left: 40, right: 40 }, maxZoom: 16 })
     }
   }, [route, mapReady])
+
+  // Keep map controls (attribution) just above the sheet, whatever its height
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setSheetH(e.target.offsetHeight))
+    ro.observe(sheetEl.current)
+    return () => ro.disconnect()
+  }, [])
 
   const hasDemo = zones.some((z) => z.demo)
   const onRoute = route ? zonesOnRoute(zones, route.line) : []
   const routeManja = onRoute.filter((z) => z.type === 'string').length
+  const firstManja = onRoute.find((z) => z.type === 'string')
+  const firstKite = onRoute.find((z) => z.type === 'kite')
+  const routeAhead = [
+    firstManja && { at: firstManja.along, text: t.manjaIn(formatDistance(firstManja.along)) },
+    firstKite && { at: firstKite.along, text: t.kitesIn(formatDistance(firstKite.along)) },
+  ].filter(Boolean).sort((a, b) => a.at - b.at).map((x) => x.text).join(' · ')
   const hazard = position ? topHazard(zones, position) : null
 
   let status
@@ -239,12 +286,11 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className="app" style={{ '--sheet-h': `${sheetH}px` }}>
       <div ref={mapEl} className="map" />
       <header className="topbar">
         <span className="brand"><Icon name="kite" /> Dor Alert</span>
         <span className="top-right">
-          {hasDemo && <span className="pill">{t.demo}</span>}
           <span className="lang-switch" role="group" aria-label="Language">
             {LANGS.map((l) => (
               <button key={l.id} className={lang === l.id ? 'on' : ''} onClick={() => chooseLang(l.id)}>{l.label}</button>
@@ -255,7 +301,16 @@ export default function App() {
       <RouteSearch t={t} onPick={planRoute} onMessage={showToast} />
       {offline && <div className="notice">{t.offline}</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
-      <footer className="sheet">
+      <footer ref={sheetEl} className={`sheet${sheetOpen ? ' open' : ''}`}>
+        <button
+          className="handle" aria-label={sheetOpen ? t.lessInfo : t.moreInfo} aria-expanded={sheetOpen}
+          onPointerDown={(e) => { swipe.current = e.clientY }}
+          onPointerUp={(e) => {
+            const dy = e.clientY - (swipe.current ?? e.clientY)
+            if (Math.abs(dy) > 20) { setSheetOpen(dy < 0); swipe.current = 'swiped' } else swipe.current = null
+          }}
+          onClick={() => { if (swipe.current !== 'swiped') setSheetOpen((o) => !o); swipe.current = null }}
+        />
         <div className="status">
           {status}
           {gpsError && <button className="retry" onClick={() => geo.current.trigger()}>{t.retry}</button>}
@@ -269,6 +324,7 @@ export default function App() {
                   ? t.onRoute(routeManja, onRoute.length - routeManja)
                   : <><Icon name="check" /> {t.routeClear}</>}
               </p>
+              {routeAhead && <p className="route-ahead">{routeAhead}</p>}
             </div>
             <button className="route-clear" aria-label={t.clearRoute} onClick={() => setRoute(null)}>✕</button>
           </div>
@@ -277,14 +333,19 @@ export default function App() {
           <Icon name="ride" /> {t.startRide}
         </button>
         <QuickReport t={t} position={position} onSent={onReportSent} onMessage={showToast} />
-        <div className="legend">
-          <span className="kite"><Icon name="kite" /> {t.kite}</span>
-          <span className="string"><Icon name="string" /> {t.string}</span>
-          <span>{t.faded}</span>
-        </div>
-        <button className="demo-ride" onClick={() => setRiding('demo')}>
-          {t.demoRide}
-        </button>
+        {sheetOpen && (
+          <div className="more">
+            <div className="legend">
+              <span className="kite"><Icon name="kite" /> {t.kite}</span>
+              <span className="string"><Icon name="string" /> {t.string}</span>
+              <span>{t.faded}</span>
+              {hasDemo && <span className="pill">{t.demoData}</span>}
+            </div>
+            {SHOW_DEMO_RIDE && (
+              <button className="demo-ride" onClick={() => setRiding('demo')}>{t.demoRide}</button>
+            )}
+          </div>
+        )}
       </footer>
       {riding && <RideMode zones={zones} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
