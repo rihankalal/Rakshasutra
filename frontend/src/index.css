@@ -214,3 +214,33 @@ button { font-family: inherit; }
 .popup-area { color: #374151; font-size: 12px; }
 /* Map attribution sits on the map just above the sheet, never on its edge */
 .app .maplibregl-ctrl-bottom-right, .app .maplibregl-ctrl-bottom-left { bottom: calc(var(--sheet-h, 0px) + 14px); }
+
+/* Ride mode map: the road ahead, like a navigation app; alerts cover it, the calm card sits on it */
+.ride-body { position: relative; flex: 1; margin: 0 -16px; overflow: hidden; background: #111; }
+.ride-body > .ride-map { position: absolute; inset: 0; } /* beats maplibre-gl.css position: relative */
+.ride-body .ride-alert { position: absolute; inset: 0; margin: 0; z-index: 2; }
+.ride-body .calm {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 1; flex: none; gap: 6px;
+  padding: 14px 16px; border-radius: 16px; background: rgb(0 0 0 / 0.82); backdrop-filter: blur(4px);
+}
+.ride-body .calm-main { font-size: 22px; }
+.ride-body .gps { margin: 2px 0 0; }
+.ride-me {
+  width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent;
+  border-bottom: 32px solid #3b82f6; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 2px 4px rgb(0 0 0 / 0.6));
+}
+.ride-body .maplibregl-ctrl-bottom-right { bottom: auto; top: 0; }
+.ride-body .calm { align-items: flex-start; text-align: left; padding: 12px 16px; }
+.ride-body .calm-main { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; }
+.ride-body .calm-main.heads-up.kite { color: #fbbf24; }
+.ride-body .calm-main.heads-up.string { color: #f87171; }
+.ride-body .calm-sub { font-size: 16px; }
+.calm-meta { display: flex; align-items: center; gap: 10px; margin: 0; }
+.calm-meta .gps { margin: 0; font-size: 14px; }
+/* On the ride map the alert takes the top of the screen; the road, your arrow and the zone stay visible below */
+.ride-body .ride-alert:not(.gps-lost) { bottom: 40%; gap: 6px; border-radius: 0 0 24px 24px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.ride-body .ride-alert:not(.gps-lost) .big-icon { font-size: 52px; }
+.ride-body .ride-alert:not(.gps-lost) strong { font-size: 36px; }
+.ride-body .ride-alert.close:not(.gps-lost) strong { font-size: 40px; }
+.ride-body .ride-alert:not(.gps-lost) .dist { font-size: 46px; line-height: 1; }
+.ride-body .ride-alert:not(.gps-lost) .say { font-size: 22px; }

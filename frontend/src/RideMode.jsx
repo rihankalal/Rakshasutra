@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { sendVote } from './api.js'
 import { Icon } from './icons.jsx'
-import { DEMO_ZONES, startDemoRide } from './demoRide.js'
+import { DEMO_ROUTE, DEMO_ZONES, startDemoRide } from './demoRide.js'
+import RideMap from './RideMap.jsx'
 import { LANGS, STRINGS, VOICE_FOR } from './strings.js'
 import { distanceM } from './zones.js'
 
@@ -51,9 +52,9 @@ function mostUrgent(near) {
 
 /**
  * Full-screen, hands-free ride mode. Never asks for a tap while moving.
- * @param {{ zones: object[], lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
+ * @param {{ zones: object[], routeLine?: number[][], lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
  */
-export default function RideMode({ zones: liveZones, lang, onLang, demo = false, onExit }) {
+export default function RideMode({ zones: liveZones, routeLine, lang, onLang, demo = false, onExit }) {
   const t = STRINGS[lang]
   const zones = demo ? DEMO_ZONES : liveZones
   const [fix, setFix] = useState(null) // { lat, lng, speed, t }
@@ -201,6 +202,8 @@ export default function RideMode({ zones: liveZones, lang, onLang, demo = false,
         </div>
       </div>
 
+      <div className="ride-body">
+      <RideMap zones={zones} fix={fix} routeLine={demo ? DEMO_ROUTE : routeLine} alerting={!!urgent} />
       {urgent ? (
         <div className={`ride-alert ${urgent.type}${close ? ' close' : ''}`} role="alert">
           {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>{t.alertManja}</strong></> : <><Icon name="kite" className="big-icon" /><strong>{t.alertKite}</strong></>}
@@ -218,20 +221,22 @@ export default function RideMode({ zones: liveZones, lang, onLang, demo = false,
           </div>
         ) : (
           <div className="calm">
-            <div className="live"><span className="live-dot" /> {t.listening}</div>
-            <p className="calm-main">{t.noNearby}</p>
-            {nearest && (headsUp ? (
-              <p className={`calm-sub heads-up ${headsUp}`}>
+            {headsUp ? (
+              <p className={`calm-main heads-up ${headsUp}`}>
                 <Icon name={headsUp} /> {headsUp === 'string' ? t.manjaAhead(formatKm(nearest)) : t.kitesAhead(formatKm(nearest))}
               </p>
             ) : (
-              <p className="calm-sub">{t.nearestAhead(formatKm(nearest))}</p>
-            ))}
-            <p className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? t.gpsOk : t.gpsSearching}</p>
-            {zones.some((z) => z.demo) && <span className="demo-badge">{t.demoData}</span>}
+              <p className="calm-main"><span className="live-dot" aria-label={t.listening} /> {t.noNearby}</p>
+            )}
+            {nearest && !headsUp && <p className="calm-sub">{t.nearestAhead(formatKm(nearest))}</p>}
+            <p className="calm-meta">
+              <span className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? t.gpsOk : t.gpsSearching}</span>
+              {zones.some((z) => z.demo) && <span className="demo-badge">{t.demoData}</span>}
+            </p>
           </div>
         )
       )}
+      </div>
 
       {asking ? (
         <div className="ask">

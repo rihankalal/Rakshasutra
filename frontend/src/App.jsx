@@ -6,15 +6,13 @@ import { ICONS, Icon } from './icons.jsx'
 import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
 import RouteSearch from './RouteSearch.jsx'
+import { styleUrl } from './mapStyle.js'
 import { getRoute, zonesOnRoute } from './route.js'
 import { LANGS, STRINGS, saveLang, savedLang, timeAgo } from './strings.js'
 import { NEAR_M, distanceM, fillColor, fillOpacity, freshness, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const PUNE = [73.8567, 18.5204]
 const REFRESH_MS = 30000
-const STYLE_URL =
-  'https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Monochrome/descriptor' +
-  `?key=${import.meta.env.VITE_LOCATION_API_KEY}&color-scheme=Light`
 // ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
 const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
 const DEMO_POS = DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null
@@ -143,7 +141,7 @@ export default function App() {
 
   // Map setup
   useEffect(() => {
-    const m = new maplibregl.Map({ container: mapEl.current, style: STYLE_URL, center: PUNE, zoom: 12.5 })
+    const m = new maplibregl.Map({ container: mapEl.current, style: styleUrl('Light'), center: PUNE, zoom: 12.5 })
     // Blue dot + accuracy halo + "find me" button
     geo.current = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true, timeout: 15000 },
@@ -347,7 +345,7 @@ export default function App() {
           </div>
         )}
       </footer>
-      {riding && <RideMode zones={zones} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
+      {riding && <RideMode zones={zones} routeLine={route?.line} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
   )
 }

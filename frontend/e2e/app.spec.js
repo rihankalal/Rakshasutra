@@ -94,6 +94,7 @@ test('live ride: alert at 300 m, stronger at 100 m, clears after passing', async
   await page.getByRole('button', { name: 'Start ride' }).click()
   const ride = page.locator('.ride')
   await expect(ride.locator('.calm')).toContainText('GPS OK')
+  await expect(ride.locator('.ride-map canvas')).toBeVisible() // the road map under the status card
   // ride south towards the kite zone at 18.5245; direction is known after 25 m of movement
   await context.setGeolocation({ latitude: 18.5300, longitude: 73.8553 })
   await expect(ride.locator('.calm')).toContainText('Nearest zone ahead: 600 m')
