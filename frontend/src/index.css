@@ -169,5 +169,5 @@ button.link { border: 0; background: none; color: var(--muted); font-size: 15px;
 
 .end-ride { position: relative; overflow: hidden; min-height: 56px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .end-ride .end-label { position: relative; }
-.hold-fill { position: absolute; inset: 0; width: 0; background: #374151; }
+.hold-fill { position: absolute; inset: 0; width: 0; background: #6b7280; }
 .end-ride.holding .hold-fill { width: 100%; transition: width 1s linear; }

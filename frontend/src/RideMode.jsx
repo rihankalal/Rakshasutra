@@ -151,7 +151,7 @@ export default function RideMode({ zones, onExit }) {
 
   function startHold() {
     setHolding(true)
-    holdTimer.current = setTimeout(() => setEnding(true), HOLD_MS)
+    holdTimer.current = setTimeout(() => { navigator.vibrate?.(80); setEnding(true) }, HOLD_MS)
   }
   function cancelHold() {
     setHolding(false)
