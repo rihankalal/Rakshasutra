@@ -7,7 +7,7 @@ import App from './App.jsx'
 function showCrash(message) {
   const box = document.createElement('div')
   box.className = 'crash'
-  box.textContent = `Dor Alert could not start on this browser. Please send this to the team: ${message}`
+  box.textContent = `Rakshasutra could not start on this browser. Please send this to the team: ${message}`
   document.body.appendChild(box)
 }
 window.addEventListener('error', (e) => showCrash(e.message || String(e.error)))

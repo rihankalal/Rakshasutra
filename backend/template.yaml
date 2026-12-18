@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Dor Alert backend - kite zone reports API
+Description: Rakshasutra backend - kite zone reports API
 
 Globals:
   Function:

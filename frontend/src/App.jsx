@@ -317,7 +317,7 @@ export default function App() {
     <div className="app" style={{ '--sheet-h': `${sheetH}px` }}>
       <div ref={mapEl} className="map" />
       <header className="topbar">
-        <span className="brand"><Icon name="kite" /> Dor Alert</span>
+        <span className="brand"><Icon name="kite" /> {t.appName}</span>
         <span className="top-right">
           <span className="lang-switch" role="group" aria-label="Language">
             {LANGS.map((l) => (

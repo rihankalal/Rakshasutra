@@ -1,4 +1,4 @@
-"""Tests for the Dor Alert API, run against in-memory DynamoDB and S3 (moto).
+"""Tests for the Rakshasutra API, run against in-memory DynamoDB and S3 (moto).
 
 Run from backend/:  pip install -r requirements-dev.txt; python -m pytest
 """

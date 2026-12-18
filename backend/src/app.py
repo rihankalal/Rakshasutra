@@ -1,4 +1,4 @@
-"""Dor Alert API: report kite zones, list active zones, vote on a zone."""
+"""Rakshasutra API: report kite zones, list active zones, vote on a zone."""
 import json
 import math
 import os

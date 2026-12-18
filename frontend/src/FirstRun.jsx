@@ -11,13 +11,14 @@ export default function FirstRun({ t, lang, onLang, onDone, onLater }) {
     <div className="first-run" role="dialog" aria-modal="true" aria-labelledby="first-run-title">
       <div className="first-run-card">
         <div className="first-run-top">
-          <span className="brand"><Icon name="kite" /> Dor Alert</span>
+          <span className="brand"><Icon name="kite" /> {t.appName}</span>
           <span className="lang-switch" role="group" aria-label="Language">
             {LANGS.map((l) => (
               <button key={l.id} className={lang === l.id ? 'on' : ''} onClick={() => onLang(l.id)}>{l.label}</button>
             ))}
           </span>
         </div>
+        <p className="tagline">{t.tagline}</p>
         <h1 id="first-run-title">{t.introTitle}</h1>
         <ul>
           <li><Icon name="string" /> {t.introReports}</li>

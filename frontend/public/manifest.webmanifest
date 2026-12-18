@@ -1,7 +1,7 @@
 {
-  "name": "Dor Alert",
-  "short_name": "Dor Alert",
-  "description": "Kite-string alerts for two-wheeler riders in Pune",
+  "name": "Rakshasutra",
+  "short_name": "Rakshasutra",
+  "description": "Kite-string (manja) alerts for two-wheeler riders in Pune",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
