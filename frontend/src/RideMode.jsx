@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { sendVote } from './api.js'
 import { Icon } from './icons.jsx'
 import { DEMO_ROUTE, DEMO_ZONES, startDemoRide } from './demoRide.js'
+import { EXACT_M, locationProblem } from './location.js'
 import RideMap from './RideMap.jsx'
 import { LANGS, STRINGS, VOICE_FOR } from './strings.js'
 import { distanceM } from './zones.js'
@@ -13,6 +14,7 @@ const BEHIND_DEG = 110 // further off the direction of travel than this = behind
 const PASSED_M = 60 // a zone behind the rider and this far away is passed
 const MIN_MOVE_M = 25 // need this much movement to trust a computed heading (ignores GPS jitter)
 const GPS_NUDGE_MS = 15000 // no fix for this long: ask the phone for one directly
+const ROUGH_MS = 8000 // only rough fixes for this long = tell the rider why alerts can't work
 const GPS_LOST_MS = 45000 // no fix for this long (even after asking) = GPS lost
 const HOLD_MS = 1000 // press and hold End ride this long
 const CLOSE_M = 100 // last stage: pulsing screen and a second, harder buzz
@@ -51,12 +53,15 @@ function mostUrgent(near) {
 
 /**
  * Full-screen, hands-free ride mode. Never asks for a tap while moving.
- * @param {{ zones: object[], routeLine?: number[][], lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
+ * @param {{ zones: object[], start?: { lng: number, lat: number, accuracy: number } | null, routeLine?: number[][], lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
  */
-export default function RideMode({ zones: liveZones, routeLine, lang, onLang, demo = false, onExit }) {
+export default function RideMode({ zones: liveZones, start, routeLine, lang, onLang, demo = false, onExit }) {
   const t = STRINGS[lang]
   const zones = demo ? DEMO_ZONES : liveZones
-  const [fix, setFix] = useState(null) // { lat, lng, speed, t }
+  // { lat, lng, speed, t, heading, accuracy }; starts from the home screen's fix when that is exact
+  const [fix, setFix] = useState(() => (
+    !demo && start && start.accuracy <= EXACT_M ? { ...start, speed: 0, t: Date.now(), heading: null } : null
+  ))
   const [askQueue, setAskQueue] = useState([]) // zones passed, to confirm once the ride has ended
   const [ending, setEnding] = useState(false)
   const [mapReady, setMapReady] = useState(false)
@@ -74,9 +79,11 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   const holdTimer = useRef(null)
   const audio = useRef(null)
   const alerted = useRef(new Set())
-  const lastFix = useRef(null)
+  const lastFix = useRef(fix)
+  const rough = useRef(start?.accuracy ?? 0) // accuracy of the latest fix, when it was too rough to use
   const lastSeen = useRef(0) // when the last fix arrived (phone clock, not GPS clock)
   const closeBuzzed = useRef(new Set())
+  const passed = useRef(new Set()) // alerted zones now behind the rider; turning back alerts again
 
   // Unlock audio on the tap that opened ride mode, and keep the screen on.
   useEffect(() => {
@@ -98,7 +105,9 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   useEffect(() => {
     lastSeen.current = Date.now() // the ride starts the clock
     function onFix(p) {
-        const { latitude: lat, longitude: lng } = p.coords
+        const { latitude: lat, longitude: lng, accuracy } = p.coords
+        if (accuracy > EXACT_M) { rough.current = accuracy; return } // the watchdog tells the rider if it stays rough
+        rough.current = 0
         const prev = lastFix.current
         let speed = p.coords.speed
         if (speed == null && prev) {
@@ -110,7 +119,7 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
         if (p.coords.heading != null && !Number.isNaN(p.coords.heading) && (speed ?? 0) > 1) heading = p.coords.heading
         else if (prev && distanceM(prev.lat, prev.lng, lat, lng) >= MIN_MOVE_M) heading = bearingDeg(prev.lat, prev.lng, lat, lng)
         const moved = !prev || heading !== prev.heading || distanceM(prev.lat, prev.lng, lat, lng) >= MIN_MOVE_M
-        const next = { lat, lng, speed: speed ?? 0, t: p.timestamp, heading }
+        const next = { lat, lng, speed: speed ?? 0, t: p.timestamp, heading, accuracy }
         if (moved) lastFix.current = next
         else lastFix.current = { ...lastFix.current, t: p.timestamp, speed: next.speed }
         lastSeen.current = Date.now()
@@ -121,16 +130,34 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
     // (Android sends no update while you stand still), so the watchdog below decides "lost".
     const onError = (e) => { if (e.code === 1) setGpsError('blocked') }
     if (demo) return demoGo ? startDemoRide(onFix, () => endRef.current()) : undefined
-    const id = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000 })
+    let id
+    let startedAt
+    const watch = () => {
+      navigator.geolocation.clearWatch(id)
+      startedAt = Date.now()
+      id = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000 })
+    }
+    watch()
+    // A call or another app can leave the watch silent, so start a new one on return
+    const onReturn = () => { if (document.visibilityState === 'visible') watch() }
+    document.addEventListener('visibilitychange', onReturn)
     // Watchdog: nudge the phone after 15 s of silence; call it lost only after 45 s
     const stale = setInterval(() => {
       const quiet = Date.now() - lastSeen.current
       if (quiet > GPS_NUDGE_MS) {
         navigator.geolocation.getCurrentPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 })
       }
-      if (quiet > GPS_LOST_MS) setGpsError((e) => e || 'lost')
+      if (quiet > GPS_LOST_MS) {
+        setGpsError((e) => e || 'lost')
+        if (Date.now() - startedAt > GPS_LOST_MS) watch()
+      }
+      if (rough.current && quiet > ROUGH_MS) setGpsError((e) => (e === 'blocked' ? e : locationProblem(rough.current)))
     }, 5000)
-    return () => { navigator.geolocation.clearWatch(id); clearInterval(stale) }
+    return () => {
+      navigator.geolocation.clearWatch(id)
+      clearInterval(stale)
+      document.removeEventListener('visibilitychange', onReturn)
+    }
   }, [demo, demoGo])
 
   const near = fix
@@ -141,7 +168,8 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   const behind = (z) => fix.heading != null && z.d > PASSED_M && !isAhead(fix, z, BEHIND_DEG)
   const showing = near.filter((z) => active.includes(z.id) && !behind(z))
   const urgent = showing.length ? mostUrgent(showing) : null
-  const ahead = fix && fix.heading != null ? zones.filter((z) => isAhead(fix, z)) : []
+  // standing still at the start there is no direction yet, so every zone counts
+  const ahead = fix ? zones.filter((z) => fix.heading == null || isAhead(fix, z)) : []
   const nearestZone = ahead
     .map((z) => ({ ...z, d: distanceM(fix.lat, fix.lng, z.lat, z.lng) }))
     .sort((a, b) => a.d - b.d)[0]
@@ -160,20 +188,31 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
   // Alert once per zone; when a zone is left behind, queue the "still there?" question.
   useEffect(() => {
     if (!fix) return
+    const entered = []
     for (const z of zones) {
       const d = distanceM(fix.lat, fix.lng, z.lat, z.lng)
-      if (d <= ALERT_M && !alerted.current.has(z.id)) {
+      const turnedBack = passed.current.has(z.id) && d <= ALERT_M && fix.speed > 1 && isAhead(fix, z)
+      if (d <= ALERT_M && (!alerted.current.has(z.id) || turnedBack)) {
+        passed.current.delete(z.id)
+        closeBuzzed.current.delete(z.id)
         alerted.current.add(z.id)
-        playClip(audio.current, z.type, VOICE_FOR[lang])
-        navigator.vibrate?.(BUZZ[z.type])
+        entered.push({ ...z, d })
       } else if (d <= CLOSE_M && alerted.current.has(z.id) && !closeBuzzed.current.has(z.id)) {
         closeBuzzed.current.add(z.id)
         navigator.vibrate?.(BUZZ_CLOSE)
       } else if (d > LEAVE_M && alerted.current.has(z.id)) {
         alerted.current.delete(z.id)
+        passed.current.delete(z.id)
         closeBuzzed.current.delete(z.id)
         setAskQueue((q) => (q.some((x) => x.id === z.id) ? q : [...q, z]))
+      } else if (alerted.current.has(z.id) && fix.heading != null && d > PASSED_M && !isAhead(fix, z, BEHIND_DEG)) {
+        passed.current.add(z.id)
       }
+    }
+    if (entered.length) {
+      const { type } = mostUrgent(entered) // kites and manja at one spot: one voice, the manja one
+      playClip(audio.current, type, VOICE_FOR[lang])
+      navigator.vibrate?.(BUZZ[type])
     }
     setActive([...alerted.current])
   }, [fix, zones, lang])
@@ -219,8 +258,8 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
       </div>
 
       <div className="ride-body">
-      <RideMap zones={zones} fix={fix} routeLine={demo ? DEMO_ROUTE : routeLine} alerting={!!urgent} onReady={() => setMapReady(true)} />
-      {urgent ? (
+      <RideMap t={t} zones={zones} fix={fix} start={demo ? null : start} routeLine={demo ? DEMO_ROUTE : routeLine} alerting={!!urgent} onReady={() => setMapReady(true)} />
+      {urgent && !gpsError ? (
         <div className={`ride-alert ${urgent.type}${close ? ' close' : ''}`} role="alert">
           {urgent.type === 'string' ? <><Icon name="string" className="big-icon" /><strong>{t.alertManja}</strong></> : <><Icon name="kite" className="big-icon" /><strong>{t.alertKite}</strong></>}
           <span className="dist">{Math.max(10, Math.round(urgent.d / 10) * 10)} m</span>
@@ -232,9 +271,9 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
       ) : (
         gpsError ? (
           <div className="ride-alert gps-lost" role="alert">
-            <strong>{gpsError === 'blocked' ? t.locationOff : t.gpsLost}</strong>
+            <strong>{{ blocked: t.locationOff, approx: t.approxTitle, weak: t.weakTitle }[gpsError] ?? t.gpsLost}</strong>
             <span className="say">
-              {gpsError === 'blocked' ? t.locationOffSay : t.gpsLostSay}
+              {{ blocked: t.locationOffSay, approx: t.approxFix }[gpsError] ?? t.gpsLostSay}
             </span>
           </div>
         ) : (
@@ -244,12 +283,12 @@ export default function RideMode({ zones: liveZones, routeLine, lang, onLang, de
                 <Icon name={headsUp} /> {headsUp === 'string' ? t.manjaAhead(formatKm(nearest)) : t.kitesAhead(formatKm(nearest))}
               </p>
             ) : (
-              <p className="calm-main"><span className="live-dot" aria-label={t.listening} /> {t.noNearby}</p>
+              <p className="calm-main"><span className="live-dot" aria-label={t.listening} /> {fix ? t.noNearby : t.gpsSearching.slice(2)}</p>
             )}
             {nearest && !headsUp && <p className="calm-sub">{t.nearestAhead(formatKm(nearest))}</p>}
             {thenManja && <p className="calm-sub then-manja">{thenManja}</p>}
             <p className="calm-meta">
-              <span className={`gps ${fix ? 'ok' : 'wait'}`}>{fix ? t.gpsOk : t.gpsSearching}</span>
+              {fix && <span className="gps ok">{t.gpsOk}{fix.accuracy ? ` · ±${Math.round(fix.accuracy)} m` : ''}</span>}
               {zones.some((z) => z.demo) && <span className="demo-badge">{t.demoData}</span>}
             </p>
           </div>

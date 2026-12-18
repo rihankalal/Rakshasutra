@@ -7,12 +7,13 @@ const UNDO_MS = 5000
 /**
  * One-tap reporting at the rider's location. The report waits 5 s so it can be undone,
  * and a photo can be added in that time.
- * @param {{ t: object, position: [number, number] | null, onSent: (zone: object, merged: boolean) => void, onMessage: (text: string) => void }} props
+ * @param {{ t: object, position: [number, number] | null, locate: () => Promise<{ lng: number, lat: number }>, onSent: (zone: object, merged: boolean) => void, onMessage: (text: string) => void }} props
  */
-export default function QuickReport({ t, position, onSent, onMessage }) {
-  const [pending, setPending] = useState(null) // { type, lat, lng }
+export default function QuickReport({ t, position, locate, onSent, onMessage }) {
+  const [pending, setPending] = useState(null) // { type, spot: promise of { lng, lat } }
   const [busy, setBusy] = useState(false)
   const timer = useRef(null)
+  const current = useRef(null) // the report in progress, so a late location can't touch the next one
   const fileInput = useRef(null)
 
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -22,7 +23,7 @@ export default function QuickReport({ t, position, onSent, onMessage }) {
     setBusy(true)
     try {
       const photoKey = photo ? await uploadPhoto(photo) : undefined
-      const { zone, merged } = await sendReport({ ...report, photoKey })
+      const { zone, merged } = await sendReport({ type: report.type, ...(await report.spot), photoKey })
       onSent(zone, merged)
     } catch (err) {
       onMessage(t[err.message] || t.reportFailed)
@@ -37,12 +38,19 @@ export default function QuickReport({ t, position, onSent, onMessage }) {
       onMessage(t.needLocation)
       return
     }
-    const report = { type, lat: position[1], lng: position[0] }
+    const report = { type, spot: locate() } // where the rider is at the tap, not where they were a while ago
+    current.current = report
+    report.spot.catch((err) => {
+      if (current.current !== report) return
+      undo()
+      onMessage(t[err.message] || t.reportFailed)
+    })
     setPending(report)
     timer.current = setTimeout(() => send(report), UNDO_MS)
   }
 
   function undo() {
+    current.current = null
     clearTimeout(timer.current)
     setPending(null)
   }

@@ -260,3 +260,86 @@ test('route with no zones on it says so', async ({ page }) => {
   await page.getByRole('button', { name: /Shivajinagar/ }).click()
   await expect(page.locator('.route-card')).toContainText('No reports on your route')
 })
+
+test.describe('approximate location only', () => {
+  test.use({ geolocation: { latitude: 18.5766, longitude: 73.8095, accuracy: 2000 } })
+
+  test('says so, gives the fix, and never sends a report from the wrong place', async ({ page }) => {
+    const calls = await fakeApi(page)
+    await page.goto('/')
+    await expect(page.locator('.status')).toContainText('approximate location')
+    await expect(page.locator('.approx-fix')).toContainText('Precise')
+    await page.getByRole('button', { name: 'Manja here' }).click()
+    await expect(page.locator('.toast')).toContainText('the report was not sent')
+    await page.waitForTimeout(5500)
+    expect(calls.reports).toHaveLength(0)
+  })
+
+  test('ride says alerts cannot work, then recovers when the location becomes exact', async ({ page, context }) => {
+    await fakeApi(page)
+    await page.goto('/')
+    await expect(page.locator('.status')).toContainText('approximate location')
+    await page.getByRole('button', { name: 'Start ride' }).click()
+    await expect(page.locator('.ride')).toContainText('LOCATION NOT EXACT', { timeout: 20000 })
+    await context.setGeolocation({ ...START, accuracy: 10 })
+    await expect(page.locator('.ride .calm')).toContainText('GPS OK · ±10 m')
+  })
+})
+
+// The ride that failed on the road: report at home, midway and near B, then ride A to B and back
+test('3 km there and back: every reported zone alerts both ways', async ({ page, context }) => {
+  const [A, B] = [18.5600, 18.5330]
+  const home = zone('home', 'string', A, 73.8553)
+  const mid = zone('mid', 'kite', 18.5465, 73.8553)
+  const nearB = zone('nearB', 'string', 18.5345, 73.8553)
+  await page.addInitScript(() => { // note every spoken clip (the silent one only unlocks audio)
+    window.spoken = []
+    HTMLMediaElement.prototype.play = function () {
+      if (this.volume > 0) window.spoken.push(this.src.includes('string') ? 'manja' : 'kites')
+      return Promise.resolve()
+    }
+  })
+  await context.setGeolocation({ latitude: A, longitude: 73.8553, accuracy: 12 })
+  await fakeApi(page, [home, mid, nearB])
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Nearest')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  const alert = page.locator('.ride-alert')
+  await expect(alert).toContainText('MANJA ON ROAD') // standing still at the first zone is enough
+  const ride = async (from, to) => {
+    const steps = 30
+    for (let i = 1; i <= steps; i++) {
+      await context.setGeolocation({ latitude: from + ((to - from) * i) / steps, longitude: 73.8553, accuracy: 12 })
+      await page.waitForTimeout(150)
+    }
+  }
+  await ride(A, B)
+  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'kites', 'manja'])
+  // turning back 170 m past the last zone must warn about it again
+  await ride(B, A)
+  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'kites', 'manja', 'manja', 'kites', 'manja'])
+  await expect(alert).toContainText('MANJA ON ROAD') // back home, standing at the first zone
+})
+
+test('ride map can be moved and goes back to the rider', async ({ page }) => {
+  await fakeApi(page, [])
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('No reports within 2 km')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  await expect(page.locator('.ride .calm')).toContainText('GPS OK')
+  const me = page.locator('.ride-me')
+  await expect(me).toBeVisible()
+  await page.waitForTimeout(1200) // let the camera settle
+  const before = await me.boundingBox()
+  await page.mouse.move(200, 250)
+  await page.mouse.down()
+  await page.mouse.move(80, 330, { steps: 6 })
+  await page.mouse.up()
+  const back = page.getByRole('button', { name: 'Back to me' })
+  await expect(back).toBeVisible()
+  const moved = await me.boundingBox()
+  expect(Math.hypot(moved.x - before.x, moved.y - before.y)).toBeGreaterThan(40)
+  await back.click()
+  await expect(back).toHaveCount(0)
+  await expect.poll(async () => Math.abs((await me.boundingBox()).x - before.x)).toBeLessThan(5)
+})

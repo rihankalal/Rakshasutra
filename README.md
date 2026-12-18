@@ -141,8 +141,8 @@ cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, o
 cd frontend && npm test                                                 # browser tests (uses Microsoft Edge)
 ```
 
-The 16 API tests cover merging, spam limits, expiry, votes and bad input. The 18 browser tests cover
-the first-run screen, refused location, reports, routes, languages, offline use and full rides with
+The 16 API tests cover merging, spam limits, expiry, votes and bad input. The 22 browser tests cover
+the first-run screen, refused or approximate location, reports, routes, languages, offline use and full rides with
 simulated GPS.
 
 ## Limits
@@ -150,6 +150,8 @@ simulated GPS.
 - Alerts are only as good as the reports. No alert does not mean the road is safe.
 - It covers the Pune area only.
 - The app must stay open on screen during a ride.
+- It needs precise location. With only approximate location (about 2 km off), it says so instead of
+  giving wrong alerts, and it does not accept reports.
 
 ## Credits
 

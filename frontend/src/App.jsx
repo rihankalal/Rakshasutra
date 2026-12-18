@@ -7,6 +7,7 @@ import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
 import RouteSearch from './RouteSearch.jsx'
 import FirstRun from './FirstRun.jsx'
+import { EXACT_M, locationProblem } from './location.js'
 import { compactAttribution, styleUrl } from './mapStyle.js'
 import { getRoute, zonesOnRoute } from './route.js'
 import { LANGS, STRINGS, saveLang, savedLang, timeAgo } from './strings.js'
@@ -19,6 +20,7 @@ const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(N
 const DEMO_POS = DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null
 // The demo-ride button is for judges and the video: shown on ?at= or ?demo links only
 const SHOW_DEMO_RIDE = DEMO_POS !== null || new URLSearchParams(location.search).has('demo')
+const FIX_FRESH_MS = 20000 // a fix this recent still says where the rider is
 const ZONE_AREA_M = 150 // same as the merge radius in the API
 
 /** Last zones seen online, minus any that have expired since. */
@@ -89,6 +91,8 @@ export default function App() {
   const [zones, setZones] = useState(cachedZones)
   const [offline, setOffline] = useState(false)
   const [position, setPosition] = useState(DEMO_POS)
+  const [accuracy, setAccuracy] = useState(0) // metres, of the fix in `position`
+  const lastExact = useRef(null) // { lng, lat, accuracy, at } of the last fix good enough to report from
   const [gpsError, setGpsError] = useState('')
   const [mapReady, setMapReady] = useState(false)
   const [riding, setRiding] = useState(null) // null, 'live' or 'demo'
@@ -127,12 +131,40 @@ export default function App() {
     showToast(merged ? t.merged(zone.count) : t.zoneAdded)
   }
 
+  function onFix(p) {
+    const { longitude: lng, latitude: lat, accuracy: acc } = p.coords
+    const now = Date.now()
+    if (acc <= EXACT_M) lastExact.current = { lng, lat, accuracy: acc, at: now }
+    // a rough fix must not replace an exact one from a moment ago
+    else if (lastExact.current && now - lastExact.current.at < FIX_FRESH_MS) return
+    setPosition([lng, lat])
+    setAccuracy(acc)
+  }
+
+  /** Where the rider is right now, for a report. Rejects with 'notExact' rather than guess. */
+  function exactSpot() {
+    if (DEMO_POS) return Promise.resolve({ lng: DEMO_POS[0], lat: DEMO_POS[1] })
+    return new Promise((resolve, reject) => {
+      const fallback = () => {
+        const last = lastExact.current
+        if (last && Date.now() - last.at < FIX_FRESH_MS) resolve({ lng: last.lng, lat: last.lat })
+        else reject(new Error('notExact'))
+      }
+      navigator.geolocation.getCurrentPosition((p) => {
+        onFix(p)
+        if (p.coords.accuracy <= EXACT_M) resolve({ lng: p.coords.longitude, lat: p.coords.latitude })
+        else fallback()
+      }, fallback, { enableHighAccuracy: true, timeout: 4000, maximumAge: 3000 })
+    })
+  }
+  const onFixRef = useRef(onFix)
+
   // Ask for the location once the rider has read the first screen (not before, so the
   // browser's prompt comes with a reason), and without waiting for the map to load
   useEffect(() => {
     if (DEMO_POS || !introDone) return
     navigator.geolocation?.getCurrentPosition(
-      (p) => setPosition((old) => old ?? [p.coords.longitude, p.coords.latitude]),
+      (p) => onFixRef.current(p),
       () => {}, // errors are shown by the map's locate control
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
     )
@@ -164,7 +196,7 @@ export default function App() {
       fitBoundsOptions: { maxZoom: 14 },
     })
     m.addControl(geo.current, 'top-right')
-    geo.current.on('geolocate', (p) => { setGpsError(''); setPosition([p.coords.longitude, p.coords.latitude]) })
+    geo.current.on('geolocate', (p) => { setGpsError(''); onFixRef.current(p) })
     geo.current.on('error', (e) => setGpsError(e.code === 1 ? 'gpsBlocked' : 'gpsFailed'))
     m.on('load', () => {
       m.addSource('zones', { type: 'geojson', data: zonesToGeoJSON([]) })
@@ -296,6 +328,8 @@ export default function App() {
   ].filter(Boolean).sort((a, b) => a.at - b.at).map((x) => x.text).join(', ')
   const hazard = position ? topHazard(zones, position) : null
 
+  const problem = position && !DEMO_POS ? locationProblem(accuracy) : ''
+
   let status
   if (locChoice === 'later') {
     status = <span className="status-text">{t.locationLater}</span>
@@ -303,6 +337,8 @@ export default function App() {
     status = <span className="status-text">{t[gpsError]}</span>
   } else if (!position) {
     status = <span className="status-text">{t.findingYou(zones.length)}</span>
+  } else if (problem) {
+    status = <span className="status-text">{problem === 'approx' ? t.approx : t.weakGps}</span>
   } else if (!hazard) {
     status = <span className="status-text calm"><Icon name="check" /> {t.noneNear}</span>
   } else {
@@ -344,6 +380,7 @@ export default function App() {
           {locChoice === 'later' && <button className="retry" onClick={allowLocation}>{t.turnOn}</button>}
           {gpsError && locChoice !== 'later' && <button className="retry" onClick={() => geo.current.trigger()}>{t.retry}</button>}
         </div>
+        {problem === 'approx' && <p className="approx-fix">{t.approxFix}</p>}
         {route && (
           <div className={`route-card${routeManja ? ' string' : onRoute.length ? ' kite' : ''}`}>
             <div>
@@ -358,7 +395,7 @@ export default function App() {
         <button className="ride-btn" onClick={() => setRiding('live')}>
           <Icon name="ride" /> {t.startRide}
         </button>
-        <QuickReport t={t} position={position} onSent={onReportSent} onMessage={showToast} />
+        <QuickReport t={t} position={position} locate={exactSpot} onSent={onReportSent} onMessage={showToast} />
         {sheetOpen && (
           <div className="more">
             <div className="legend">
@@ -376,7 +413,7 @@ export default function App() {
       {locChoice === 'ask' && (
         <FirstRun t={t} lang={lang} onLang={chooseLang} onDone={allowLocation} onLater={() => setLocChoice('later')} />
       )}
-      {riding && <RideMode zones={zones} routeLine={route?.line} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
+      {riding && <RideMode zones={zones} start={position && { lng: position[0], lat: position[1], accuracy }} routeLine={route?.line} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
   )
 }
