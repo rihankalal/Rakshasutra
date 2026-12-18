@@ -4,6 +4,7 @@ import { Icon } from './icons.jsx'
 import { DEMO_ROUTE, DEMO_ZONES, startDemoRide } from './demoRide.js'
 import { EXACT_M, locationProblem } from './location.js'
 import RideMap from './RideMap.jsx'
+import { placeOnLine } from './route.js'
 import { LANGS, STRINGS, VOICE_FOR } from './strings.js'
 import { distanceM } from './zones.js'
 
@@ -20,6 +21,10 @@ const HOLD_MS = 1000 // press and hold End ride this long
 const CLOSE_M = 100 // last stage: pulsing screen and a second, harder buzz
 const HEADS_UP_M = 500 // calm screen shows the zone ahead in its colour from here
 const NEXT_M = 2000 // mention manja beyond the shown zone up to this far ahead
+const OFF_ROUTE_M = 50 // further than this from the route line (plus GPS error) = going another way
+const OFF_ROUTE_MS = 5000 // ...for this long, so one bad fix doesn't count
+const REROUTE_GAP_MS = 15000 // at most one new route in this time
+const ARRIVED_M = 150 // this close to the destination, no new route is needed
 const BUZZ_CLOSE = [200, 100, 200, 100, 200, 100, 200]
 const BUZZ = { kite: [400], string: [800, 200, 800, 200, 800] }
 
@@ -40,6 +45,11 @@ function isAhead(fix, z, maxDeg = AHEAD_DEG) {
   return diff <= maxDeg
 }
 
+/** Still speaking a clip of this type? */
+function isSpeaking(audio, type) {
+  return !audio.paused && audio.src.includes(`/${type}-`)
+}
+
 function playClip(audio, type, lang) {
   audio.src = `/voice/${type}-${lang}.mp3`
   audio.volume = 1
@@ -53,9 +63,9 @@ function mostUrgent(near) {
 
 /**
  * Full-screen, hands-free ride mode. Never asks for a tap while moving.
- * @param {{ zones: object[], start?: { lng: number, lat: number, accuracy: number } | null, routeLine?: number[][], lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
+ * @param {{ zones: object[], start?: { lng: number, lat: number, accuracy: number } | null, routeLine?: number[][], onReroute?: (from: [number, number], heading: number) => void, lang: string, onLang: (l: string) => void, demo?: boolean, onExit: () => void }} props
  */
-export default function RideMode({ zones: liveZones, start, routeLine, lang, onLang, demo = false, onExit }) {
+export default function RideMode({ zones: liveZones, start, routeLine, onReroute, lang, onLang, demo = false, onExit }) {
   const t = STRINGS[lang]
   const zones = demo ? DEMO_ZONES : liveZones
   // { lat, lng, speed, t, heading, accuracy }; starts from the home screen's fix when that is exact
@@ -200,6 +210,8 @@ export default function RideMode({ zones: liveZones, start, routeLine, lang, onL
       } else if (d <= CLOSE_M && alerted.current.has(z.id) && !closeBuzzed.current.has(z.id)) {
         closeBuzzed.current.add(z.id)
         navigator.vibrate?.(BUZZ_CLOSE)
+        // manja is said twice; kites once, so close-together zones don't talk all the way
+        if (z.type === 'string' && !isSpeaking(audio.current, 'string')) playClip(audio.current, 'string', VOICE_FOR[lang])
       } else if (d > LEAVE_M && alerted.current.has(z.id)) {
         alerted.current.delete(z.id)
         passed.current.delete(z.id)
@@ -216,6 +228,26 @@ export default function RideMode({ zones: liveZones, start, routeLine, lang, onL
     }
     setActive([...alerted.current])
   }, [fix, zones, lang])
+
+  // Riders often take their usual way instead of the suggested one: ask for a new route from here
+  const offSince = useRef(null)
+  const asked = useRef(null) // { lat, lng, at } of the last new route asked for
+  useEffect(() => {
+    if (demo || ending || !fix || fix.heading == null || !(routeLine?.length > 1)) return
+    const [endLng, endLat] = routeLine[routeLine.length - 1]
+    const off = placeOnLine(fix.lng, fix.lat, routeLine).off
+    if (off <= OFF_ROUTE_M + (fix.accuracy ?? 0) || distanceM(fix.lat, fix.lng, endLat, endLng) <= ARRIVED_M) {
+      offSince.current = null
+      return
+    }
+    const now = Date.now()
+    offSince.current ??= now
+    if (now - offSince.current < OFF_ROUTE_MS) return
+    const last = asked.current
+    if (last && (now - last.at < REROUTE_GAP_MS || distanceM(fix.lat, fix.lng, last.lat, last.lng) < OFF_ROUTE_M)) return
+    asked.current = { lat: fix.lat, lng: fix.lng, at: now }
+    onReroute([fix.lng, fix.lat], fix.heading)
+  }, [demo, ending, fix, routeLine, onReroute])
 
   // Ride over: also ask about zones still on screen when the rider ended it
   function endRide() {

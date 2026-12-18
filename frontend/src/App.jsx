@@ -185,6 +185,18 @@ export default function App() {
     }
   }
 
+  // The rider went their own way: draw a new route from where they are. On a bad network the old
+  // line stays and ride mode asks again further on, so nothing is shown to a moving rider.
+  async function reroute(from, heading) {
+    const { place } = route
+    try {
+      const next = await getRoute(from, [place.lng, place.lat], heading)
+      setRoute((r) => (r?.place === place ? { place, ...next } : r))
+    } catch (err) {
+      console.warn('No new route:', err.message)
+    }
+  }
+
   // Map setup
   useEffect(() => {
     const m = new maplibregl.Map({ container: mapEl.current, style: styleUrl('Light'), center: PUNE, zoom: 12.5, attributionControl: false })
@@ -413,7 +425,7 @@ export default function App() {
       {locChoice === 'ask' && (
         <FirstRun t={t} lang={lang} onLang={chooseLang} onDone={allowLocation} onLater={() => setLocChoice('later')} />
       )}
-      {riding && <RideMode zones={zones} start={position && { lng: position[0], lat: position[1], accuracy }} routeLine={route?.line} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
+      {riding && <RideMode zones={zones} start={position && { lng: position[0], lat: position[1], accuracy }} routeLine={route?.line} onReroute={reroute} lang={lang} onLang={chooseLang} demo={riding === 'demo'} onExit={() => setRiding(null)} />}
     </div>
   )
 }

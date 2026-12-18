@@ -314,11 +314,45 @@ test('3 km there and back: every reported zone alerts both ways', async ({ page,
     }
   }
   await ride(A, B)
-  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'kites', 'manja'])
+  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'manja', 'kites', 'manja', 'manja'])
   // turning back 170 m past the last zone must warn about it again
   await ride(B, A)
-  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'kites', 'manja', 'manja', 'kites', 'manja'])
+  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'manja', 'kites', 'manja', 'manja', 'manja', 'manja', 'kites', 'manja', 'manja'])
   await expect(alert).toContainText('MANJA ON ROAD') // back home, standing at the first zone
+})
+
+test('leaving the route draws a new one from where the rider is', async ({ page, context }) => {
+  await fakeApi(page, [])
+  const asked = []
+  await page.route(/places\.geo.*search-text/, (r) => r.fulfill({ json: { ResultItems: [
+    { PlaceId: 'p1', Title: 'Swargate', Position: [73.8553, 18.5010] }] } }))
+  await page.route(/routes\.geo/, (r) => {
+    const body = r.request().postDataJSON()
+    asked.push(body)
+    r.fulfill({ json: { Routes: [{ Summary: { Distance: 3300, Duration: 540 }, Legs: [{ Geometry: { LineString: [body.Origin, body.Destination] } }] }] } })
+  })
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('No reports within 2 km')
+  await page.getByRole('searchbox').fill('Swargate')
+  await page.getByRole('button', { name: 'Go' }).click()
+  await page.getByRole('button', { name: /Swargate/ }).click()
+  await expect(page.locator('.route-card')).toContainText('To Swargate')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  // on the route for 6 s: nothing is asked
+  for (let i = 1; i <= 6; i++) {
+    await context.setGeolocation({ latitude: 18.5310 - i * 0.0003, longitude: 73.8553, accuracy: 10 })
+    await page.waitForTimeout(1000)
+  }
+  expect(asked).toHaveLength(1)
+  // then east, off the route, like a rider taking their usual road
+  for (let i = 1; i <= 9; i++) {
+    await context.setGeolocation({ latitude: 18.5292, longitude: 73.8553 + i * 0.0006, accuracy: 10 })
+    await page.waitForTimeout(1000)
+  }
+  await expect.poll(() => asked.length).toBe(2)
+  expect(asked[1].Origin[0]).toBeGreaterThan(73.856)
+  expect(asked[1].OriginOptions.Heading).toBeGreaterThan(80)
+  expect(asked[1].OriginOptions.Heading).toBeLessThan(100)
 })
 
 test('ride map can be moved and goes back to the rider', async ({ page }) => {

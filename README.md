@@ -39,13 +39,14 @@ location updates when the app is in the background, and battery saver can do the
 
 - **One-tap reports:** "Kites here" or "Manja here", with an optional photo.
 - **Plan a ride:** search for a place in Pune and see the kite and manja zones on the way.
+  If you take your usual road instead, a new route is drawn from where you are. Alerts never depend on the route.
 - **Hands-free ride mode:**
 
   | Distance | What happens |
   |---|---|
   | 500 m | The zone shows on screen in its colour, silently |
   | 300 m | One spoken alert, vibration, full amber (kites) or red (manja) panel |
-  | 100 m | Second vibration and a darker panel |
+  | 100 m | Second vibration and a darker panel. Manja is spoken a second time |
   | Ride over | "Still there?" keeps or clears the zone. It is never asked while riding |
 
 - **Three languages:** English, Hindi and Marathi. The Marathi alerts are recorded by a Pune rider.
@@ -141,7 +142,7 @@ cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, o
 cd frontend && npm test                                                 # browser tests (uses Microsoft Edge)
 ```
 
-The 16 API tests cover merging, spam limits, expiry, votes and bad input. The 22 browser tests cover
+The 16 API tests cover merging, spam limits, expiry, votes and bad input. The 23 browser tests cover
 the first-run screen, refused or approximate location, reports, routes, languages, offline use and full rides with
 simulated GPS.
 

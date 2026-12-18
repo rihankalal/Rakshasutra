@@ -37,13 +37,17 @@ export async function searchPlaces(text) {
     }))
 }
 
-/** The fastest scooter route: { line: [[lng, lat], ...], metres, seconds } */
-export async function getRoute(from, to) {
+/**
+ * The fastest scooter route: { line: [[lng, lat], ...], metres, seconds }.
+ * With a heading (degrees), it carries on in the direction of travel instead of asking for a U-turn.
+ */
+export async function getRoute(from, to, heading = null) {
   const data = await post(ROUTES_URL, {
     Origin: from,
     Destination: to,
     TravelMode: 'Scooter',
     LegGeometryFormat: 'Simple',
+    ...(heading != null && { OriginOptions: { Heading: Math.round(heading) % 360, AvoidUTurns: true } }),
   })
   const route = data.Routes?.[0]
   if (!route) throw new Error('routeFailed')

@@ -6,6 +6,7 @@ import { fillColor, zoneRadiusPx, zonesToGeoJSON } from './zones.js'
 
 const EMPTY = { type: 'FeatureCollection', features: [] }
 const FOLLOW_ZOOM = 16
+const CARD_PX = 130 // the calm card at the bottom; keeps the rider's arrow above it on small screens
 const PUNE = [73.8567, 18.5204]
 const BROWSE_MS = 15000 // after the rider moves the map, go back to following them by itself
 
@@ -93,7 +94,7 @@ export default function RideMap({ t, zones, fix, start, routeLine, alerting = fa
     if (browsing && !alerting) return
     map.current.easeTo({
       center: at, zoom: FOLLOW_ZOOM, bearing: fix.heading ?? map.current.getBearing(), pitch: 45,
-      padding: { top: el.current.clientHeight * (alerting ? 0.7 : 0.45), bottom: 0, left: 0, right: 0 },
+      padding: { top: el.current.clientHeight * (alerting ? 0.7 : 0.45), bottom: alerting ? 0 : CARD_PX, left: 0, right: 0 },
       duration: 900,
     })
   }, [fix, ready, alerting, browsing])
