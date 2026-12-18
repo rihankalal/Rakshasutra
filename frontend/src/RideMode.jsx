@@ -6,6 +6,7 @@ import { EXACT_M, locationProblem } from './location.js'
 import RideMap from './RideMap.jsx'
 import { placeOnLine } from './route.js'
 import { LANGS, STRINGS, VOICE_FOR } from './strings.js'
+import { createVoice } from './voice.js'
 import { distanceM } from './zones.js'
 
 const ALERT_M = 300 // warn when a zone centre is this close
@@ -19,6 +20,8 @@ const ROUGH_MS = 8000 // only rough fixes for this long = tell the rider why ale
 const GPS_LOST_MS = 45000 // no fix for this long (even after asking) = GPS lost
 const HOLD_MS = 1000 // press and hold End ride this long
 const CLOSE_M = 100 // last stage: pulsing screen and a second, harder buzz
+const REPEAT_MS = 10000 // the second spoken alert comes at least this long after the first
+const INSIDE_M = 150 // a zone covers this much around its spot
 const HEADS_UP_M = 500 // calm screen shows the zone ahead in its colour from here
 const NEXT_M = 2000 // mention manja beyond the shown zone up to this far ahead
 const OFF_ROUTE_M = 50 // further than this from the route line (plus GPS error) = going another way
@@ -43,17 +46,6 @@ function bearingDeg(lat1, lng1, lat2, lng2) {
 function isAhead(fix, z, maxDeg = AHEAD_DEG) {
   const diff = Math.abs(((bearingDeg(fix.lat, fix.lng, z.lat, z.lng) - fix.heading + 540) % 360) - 180)
   return diff <= maxDeg
-}
-
-/** Still speaking a clip of this type? */
-function isSpeaking(audio, type) {
-  return !audio.paused && audio.src.includes(`/${type}-`)
-}
-
-function playClip(audio, type, lang) {
-  audio.src = `/voice/${type}-${lang}.mp3`
-  audio.volume = 1
-  audio.play().catch(() => {})
 }
 
 /** The zone to show: string zones first, then the nearest. */
@@ -87,19 +79,17 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
   const [active, setActive] = useState([]) // ids of zones currently alerting
   const [holding, setHolding] = useState(false)
   const holdTimer = useRef(null)
-  const audio = useRef(null)
+  const voice = useRef(null)
   const alerted = useRef(new Set())
   const lastFix = useRef(fix)
   const rough = useRef(start?.accuracy ?? 0) // accuracy of the latest fix, when it was too rough to use
   const lastSeen = useRef(0) // when the last fix arrived (phone clock, not GPS clock)
-  const closeBuzzed = useRef(new Set())
+  const told = useRef(new Map()) // zone id -> { count, at, buzzed }: what the rider has been told
   const passed = useRef(new Set()) // alerted zones now behind the rider; turning back alerts again
 
   // Unlock audio on the tap that opened ride mode, and keep the screen on.
   useEffect(() => {
-    audio.current = new Audio('/voice/kite-en.mp3')
-    audio.current.volume = 0
-    audio.current.play().then(() => audio.current.pause()).catch(() => {})
+    voice.current = createVoice()
     // Keep the screen on. The browser drops the lock whenever the page is hidden,
     // so take it again each time the rider comes back to the app.
     let lock = null
@@ -108,7 +98,7 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
     }
     keepAwake()
     document.addEventListener('visibilitychange', keepAwake)
-    return () => { document.removeEventListener('visibilitychange', keepAwake); lock?.release(); audio.current.pause() }
+    return () => { document.removeEventListener('visibilitychange', keepAwake); lock?.release(); voice.current.stop() }
   }, [])
 
   // GPS with speed (falls back to speed from the last two fixes).
@@ -175,9 +165,11 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
     : []
   // Alert shows from 300 m and stays until 400 m, so it can't flicker at the edge
   // and clears once the zone is clearly behind the rider
-  const behind = (z) => fix.heading != null && z.d > PASSED_M && !isAhead(fix, z, BEHIND_DEG)
-  const showing = near.filter((z) => active.includes(z.id) && !behind(z))
-  const urgent = showing.length ? mostUrgent(showing) : null
+  const showing = near.filter((z) => active.includes(z.id))
+  const urgent = showing.length && !ending ? mostUrgent(showing) : null
+  // passed, but still within its area: say so instead of "no reports nearby"
+  const inside = near.filter((z) => z.d <= INSIDE_M)
+  const insideType = inside.length ? mostUrgent(inside).type : null
   // standing still at the start there is no direction yet, so every zone counts
   const ahead = fix ? zones.filter((z) => fix.heading == null || isAhead(fix, z)) : []
   const nearestZone = ahead
@@ -195,39 +187,48 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
     .sort((a, b) => a.d - b.d)[0]
   const thenManja = nextManja && (urgent || nearestZone) ? t.thenManja(formatKm(nextManja.d)) : null
 
-  // Alert once per zone; when a zone is left behind, queue the "still there?" question.
+  // Decide which zones alert, and speak for the one on screen, so voice and screen always match
   useEffect(() => {
-    if (!fix) return
-    const entered = []
+    if (!fix || ending) return
+    const alerting = []
     for (const z of zones) {
       const d = distanceM(fix.lat, fix.lng, z.lat, z.lng)
-      const turnedBack = passed.current.has(z.id) && d <= ALERT_M && fix.speed > 1 && isAhead(fix, z)
-      if (d <= ALERT_M && (!alerted.current.has(z.id) || turnedBack)) {
+      if (d > LEAVE_M) {
+        if (!alerted.current.delete(z.id)) continue
         passed.current.delete(z.id)
-        closeBuzzed.current.delete(z.id)
-        alerted.current.add(z.id)
-        entered.push({ ...z, d })
-      } else if (d <= CLOSE_M && alerted.current.has(z.id) && !closeBuzzed.current.has(z.id)) {
-        closeBuzzed.current.add(z.id)
-        navigator.vibrate?.(BUZZ_CLOSE)
-        // manja is said twice; kites once, so close-together zones don't talk all the way
-        if (z.type === 'string' && !isSpeaking(audio.current, 'string')) playClip(audio.current, 'string', VOICE_FOR[lang])
-      } else if (d > LEAVE_M && alerted.current.has(z.id)) {
-        alerted.current.delete(z.id)
-        passed.current.delete(z.id)
-        closeBuzzed.current.delete(z.id)
-        setAskQueue((q) => (q.some((x) => x.id === z.id) ? q : [...q, z]))
-      } else if (alerted.current.has(z.id) && fix.heading != null && d > PASSED_M && !isAhead(fix, z, BEHIND_DEG)) {
-        passed.current.add(z.id)
+        told.current.delete(z.id)
+        setAskQueue((q) => (q.some((x) => x.id === z.id) ? q : [...q, z])) // ask "still there?" after the ride
+        continue
       }
+      if (d <= ALERT_M) alerted.current.add(z.id)
+      if (!alerted.current.has(z.id)) continue
+      if (passed.current.has(z.id)) {
+        // turned back towards it: alert again
+        if (d <= ALERT_M && fix.speed > 1 && isAhead(fix, z)) passed.current.delete(z.id)
+      } else if (fix.heading != null && d > PASSED_M && !isAhead(fix, z, BEHIND_DEG)) {
+        passed.current.add(z.id)
+        told.current.delete(z.id)
+      }
+      if (!passed.current.has(z.id)) alerting.push({ ...z, d })
     }
-    if (entered.length) {
-      const { type } = mostUrgent(entered) // kites and manja at one spot: one voice, the manja one
-      playClip(audio.current, type, VOICE_FOR[lang])
-      navigator.vibrate?.(BUZZ[type])
-    }
-    setActive([...alerted.current])
-  }, [fix, zones, lang])
+    setActive(alerting.map((z) => z.id))
+
+    const shown = alerting.length ? mostUrgent(alerting) : null
+    if (!shown) return
+    const { count = 0, at = 0, buzzed = false } = told.current.get(shown.id) ?? {}
+    const isClose = shown.d <= CLOSE_M
+    if (count && isClose && !buzzed) navigator.vibrate?.(BUZZ_CLOSE)
+    const busy = voice.current.speaking()
+    const first = count === 0 && (!busy || (busy === 'kite' && shown.type === 'string')) // only manja interrupts
+    const second = count === 1 && isClose && !busy && Date.now() - at >= REPEAT_MS
+    if (first) navigator.vibrate?.(BUZZ[shown.type])
+    if (first || second) voice.current.say(shown.type, VOICE_FOR[lang])
+    told.current.set(shown.id, {
+      count: first || second ? count + 1 : count,
+      at: first || second ? Date.now() : at,
+      buzzed: buzzed || (count > 0 && isClose),
+    })
+  }, [fix, zones, lang, ending])
 
   // Riders often take their usual way instead of the suggested one: ask for a new route from here
   const offSince = useRef(null)
@@ -251,6 +252,7 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
 
   // Ride over: also ask about zones still on screen when the rider ended it
   function endRide() {
+    voice.current.stop()
     navigator.vibrate?.(80)
     const current = zones.filter((z) => alerted.current.has(z.id))
     setAskQueue((q) => [...q, ...current.filter((z) => !q.some((x) => x.id === z.id))])
@@ -308,11 +310,15 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
               {{ blocked: t.locationOffSay, approx: t.approxFix }[gpsError] ?? t.gpsLostSay}
             </span>
           </div>
-        ) : (
+        ) : !ending && (
           <div className="calm">
             {headsUp ? (
               <p className={`calm-main heads-up ${headsUp}`}>
                 <Icon name={headsUp} /> {headsUp === 'string' ? t.manjaAhead(formatKm(nearest)) : t.kitesAhead(formatKm(nearest))}
+              </p>
+            ) : insideType ? (
+              <p className={`calm-main heads-up ${insideType}`}>
+                <Icon name={insideType} /> {insideType === 'string' ? t.insideManja : t.insideKites}
               </p>
             ) : (
               <p className="calm-main"><span className="live-dot" aria-label={t.listening} /> {fix ? t.noNearby : t.gpsSearching.slice(2)}</p>
@@ -330,7 +336,10 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
 
       {asking ? (
         <div className="ask">
-          <p>{asking.type === 'string' ? t.askManja : t.askKite}</p>
+          <p>
+            {asking.type === 'string' ? t.askManja : t.askKite}
+            {fix && <small>{t.fromHere(formatKm(distanceM(fix.lat, fix.lng, asking.lat, asking.lng)))}</small>}
+          </p>
           <div className="ask-buttons">
             <button onClick={() => answer(asking, 'active')}>{t.yes}</button>
             <button className="cleared" onClick={() => answer(asking, 'cleared')}>{t.cleared}</button>

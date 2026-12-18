@@ -286,39 +286,87 @@ test.describe('approximate location only', () => {
   })
 })
 
+/** Note every spoken clip (the silent one only unlocks sound), using the plain audio element. */
+const noteVoices = (page) => page.addInitScript(() => {
+  window.AudioContext = undefined
+  window.spoken = []
+  HTMLMediaElement.prototype.play = function () {
+    if (this.volume > 0) window.spoken.push(this.src.includes('string') ? 'manja' : 'kites')
+    return Promise.resolve()
+  }
+})
+const spoken = (page) => page.evaluate(() => window.spoken)
+
+/** Ride in a straight line north or south, 100 m every 10 s (36 km/h), on a fast clock. */
+async function rideTo(page, context, from, to) {
+  const steps = Math.round((Math.abs(to - from) * 110540) / 100)
+  for (let i = 1; i <= steps; i++) {
+    await page.clock.fastForward(10000)
+    await context.setGeolocation({ latitude: from + ((to - from) * i) / steps, longitude: 73.8553, accuracy: 12 })
+    await page.waitForTimeout(120)
+  }
+}
+
 // The ride that failed on the road: report at home, midway and near B, then ride A to B and back
-test('3 km there and back: every reported zone alerts both ways', async ({ page, context }) => {
+test('3 km there and back: every reported zone is spoken twice both ways', async ({ page, context }) => {
   const [A, B] = [18.5600, 18.5330]
-  const home = zone('home', 'string', A, 73.8553)
-  const mid = zone('mid', 'kite', 18.5465, 73.8553)
-  const nearB = zone('nearB', 'string', 18.5345, 73.8553)
-  await page.addInitScript(() => { // note every spoken clip (the silent one only unlocks audio)
-    window.spoken = []
-    HTMLMediaElement.prototype.play = function () {
-      if (this.volume > 0) window.spoken.push(this.src.includes('string') ? 'manja' : 'kites')
-      return Promise.resolve()
-    }
-  })
+  await page.clock.install()
+  await noteVoices(page)
   await context.setGeolocation({ latitude: A, longitude: 73.8553, accuracy: 12 })
-  await fakeApi(page, [home, mid, nearB])
+  await fakeApi(page, [zone('home', 'string', A, 73.8553), zone('mid', 'kite', 18.5465, 73.8553), zone('nearB', 'string', 18.5345, 73.8553)])
   await page.goto('/')
   await expect(page.locator('.status')).toContainText('Nearest')
   await page.getByRole('button', { name: 'Start ride' }).click()
   const alert = page.locator('.ride-alert')
   await expect(alert).toContainText('MANJA ON ROAD') // standing still at the first zone is enough
-  const ride = async (from, to) => {
-    const steps = 30
-    for (let i = 1; i <= steps; i++) {
-      await context.setGeolocation({ latitude: from + ((to - from) * i) / steps, longitude: 73.8553, accuracy: 12 })
-      await page.waitForTimeout(150)
-    }
-  }
-  await ride(A, B)
-  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'manja', 'kites', 'manja', 'manja'])
+  await page.clock.fastForward(11000)
+  await context.setGeolocation({ latitude: A + 0.00005, longitude: 73.8553, accuracy: 12 })
+  await expect.poll(() => spoken(page)).toEqual(['manja', 'manja'])
+  await rideTo(page, context, A, B)
+  expect(await spoken(page)).toEqual(['manja', 'manja', 'kites', 'kites', 'manja', 'manja'])
   // turning back 170 m past the last zone must warn about it again
-  await ride(B, A)
-  expect(await page.evaluate(() => window.spoken)).toEqual(['manja', 'manja', 'kites', 'manja', 'manja', 'manja', 'manja', 'kites', 'manja', 'manja'])
+  await rideTo(page, context, B, A)
+  expect((await spoken(page)).slice(6)).toEqual(['manja', 'manja', 'kites', 'kites', 'manja', 'manja'])
   await expect(alert).toContainText('MANJA ON ROAD') // back home, standing at the first zone
+})
+
+// From a ride video: the voice said "kites" while the screen still showed manja
+test('the voice always matches the alert on screen', async ({ page, context }) => {
+  await page.clock.install()
+  await noteVoices(page)
+  await fakeApi(page, [zone('m', 'string', 18.5245, 73.8553), zone('k', 'kite', 18.5222, 73.8553)]) // kites 250 m after manja
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Nearest')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  const ride = page.locator('.ride')
+  await expect(ride.locator('.calm')).toContainText('GPS OK')
+  await rideTo(page, context, 18.5310, 18.5243) // at the manja, kites already within 300 m
+  await expect(ride.locator('.ride-alert')).toContainText('MANJA ON ROAD')
+  expect(await spoken(page)).toEqual(['manja', 'manja'])
+  await rideTo(page, context, 18.5243, 18.5234) // manja behind: the screen turns to kites, and so does the voice
+  await expect(ride.locator('.ride-alert')).toContainText('KITES FLYING')
+  expect(await spoken(page)).toEqual(['manja', 'manja', 'kites'])
+  await rideTo(page, context, 18.5234, 18.5213) // 100 m past the kites
+  await expect(ride.locator('.calm')).toContainText('Still in a kite area') // not "No reports nearby"
+})
+
+test('alerts use the clips decoded at the start of the ride', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    window.started = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) { window.started.push(this.buffer.duration); return start.apply(this, args) }
+  })
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Nearest')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  await expect(page.locator('.ride .calm')).toContainText('GPS OK')
+  await page.waitForTimeout(1500) // clips load
+  await context.setGeolocation({ latitude: 18.5265, longitude: 73.8553 })
+  await expect(page.locator('.ride-alert')).toContainText('KITES FLYING')
+  const lengths = await page.evaluate(() => window.started)
+  expect(lengths).toHaveLength(1)
+  expect(lengths[0]).toBeCloseTo(5.2, 0)
 })
 
 test('leaving the route draws a new one from where the rider is', async ({ page, context }) => {
