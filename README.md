@@ -1,0 +1,158 @@
+# Rakshasutra (रक्षासूत्र)
+
+**Manja alerts for two-wheeler riders in Pune.**
+
+Every winter, up to Makar Sankranti in January, Pune flies kites. Cut kites leave *manja*, a sharp,
+often glass-coated string, hanging across roads at neck height. A rider cannot see it in time.
+
+Rakshasutra lets riders mark where kites are flying or manja is lying, and warns other riders
+**300 m before they reach it**, by voice and vibration, so they never have to look at the phone.
+A *rakshasutra* is the thread tied on the wrist for protection: a thread that protects you from a
+thread that harms.
+
+**Live app:** https://main.d1fipccirhk75a.amplifyapp.com
+
+| Home | Route | Kites ahead | Manja ahead |
+|---|---|---|---|
+| ![Map with the nearest zone and report buttons](docs/home.png) | ![Route to Swargate with the kite zones on it](docs/route.png) | ![Amber alert: kites flying, 240 m](docs/ride-kites.png) | ![Red alert: manja on road, 230 m](docs/ride-manja.png) |
+
+## Try it in one minute
+
+You don't need to be in Pune or on a bike.
+
+1. Open the **[demo link](https://main.d1fipccirhk75a.amplifyapp.com/?at=18.5310,73.8553)**. It places you in central Pune.
+2. Turn the sound up.
+3. Swipe up the bottom sheet and tap **▶ Try a 1-minute demo ride**.
+
+The demo is a sped-up ride of about 45 seconds past a kite zone and a manja zone. Its zones are
+samples, marked as demo data, and it sends no reports or votes.
+
+### Install it on a phone
+
+- **Android (Chrome):** open the live app, then menu ⋮ → *Add to Home screen* → *Install*.
+- **iPhone (Safari):** open the live app, then Share → *Add to Home Screen*. iPhone browsers do not support vibration, so alerts there are voice and screen only.
+
+For a real ride, mount the phone, tap **Start ride** and keep the app open on screen. Browsers stop
+location updates when the app is in the background, and battery saver can do the same.
+
+## What it does
+
+- **One-tap reports:** "Kites here" or "Manja here", with an optional photo.
+- **Plan a ride:** search for a place in Pune and see the kite and manja zones on the way.
+- **Hands-free ride mode:**
+
+  | Distance | What happens |
+  |---|---|
+  | 500 m | The zone shows on screen in its colour, silently |
+  | 300 m | One spoken alert, vibration, full amber (kites) or red (manja) panel |
+  | 100 m | Second vibration and a darker panel |
+  | Ride over | "Still there?" keeps or clears the zone. It is never asked while riding |
+
+- **Three languages:** English, Hindi and Marathi. The Marathi alerts are recorded by a Pune rider.
+- **Works on a weak connection:** the app opens offline and shows the last zones it saw.
+
+### Keeping reports honest
+
+- Reports of the same type within 150 m join one zone.
+- A phone can report the same zone once every 5 minutes.
+- A zone with a single report is labelled "unconfirmed".
+- A zone disappears 3 hours after its last report, or after 2 riders vote "Cleared".
+- A report stores the spot and a random device id. It never asks for a name or phone number.
+
+## How it works on AWS
+
+```mermaid
+flowchart LR
+    subgraph Phone
+        PWA["Rakshasutra web app<br/>React + MapLibre"]
+    end
+    subgraph AWS["AWS, ap-south-1 (Mumbai)"]
+        AMP["Amplify Hosting"]
+        LOC["Amazon Location Service<br/>maps, places, routes"]
+        API["API Gateway<br/>HTTP API"]
+        FN["Lambda<br/>Python 3.12"]
+        DB[("DynamoDB<br/>zones, with TTL")]
+        S3[("S3<br/>photos, deleted after 1 day")]
+    end
+    POLLY["Amazon Polly"]
+
+    AMP -->|app and voice clips| PWA
+    LOC -->|map, search, scooter route| PWA
+    PWA -->|zones, reports, votes| API --> FN --> DB
+    FN -->|short-lived upload link| S3
+    PWA -->|photo, sent directly| S3
+    POLLY -.->|English and Hindi clips,<br/>made once before deploy| AMP
+```
+
+| Service | Why it is here |
+|---|---|
+| **Amazon Location Service** | Dark and light maps, Pune-only place search, and scooter routes |
+| **AWS Lambda** + **API Gateway** | One small Python function behind four routes, rate limited |
+| **Amazon DynamoDB** | Stores zones; TTL removes expired ones without a scheduled job |
+| **Amazon S3** | Optional photos in a private bucket, uploaded straight from the phone |
+| **Amazon Polly** | Neural voice (Kajal) for English and Hindi. Clips are made in advance, so an alert never waits for the network |
+| **AWS Amplify Hosting** | Serves the app over HTTPS, which location access requires |
+| **AWS SAM** | The whole backend in one file, [`backend/template.yaml`](backend/template.yaml) |
+
+Distances to zones are worked out on the phone, so a rider's location is not sent to our server while
+riding. The map, place search and routes come from Amazon Location Service, which receives the map
+area, search text, start and destination they need.
+
+### API
+
+| Route | Purpose |
+|---|---|
+| `GET /zones` | All live zones |
+| `POST /reports` | Report kites or manja; merges with a nearby zone |
+| `POST /photos` | Get a short-lived link to upload one photo |
+| `POST /zones/{id}/vote` | Vote `active` or `cleared` |
+
+## Run it yourself
+
+You need Node.js, Python 3.12, the AWS CLI (signed in) and the AWS SAM CLI.
+
+**Backend**
+
+```bash
+cd backend
+sam build
+sam deploy --guided        # use region ap-south-1; note the ApiUrl and TableName it prints
+python seed_demo.py <TableName> 12   # optional: sample zones for 12 hours
+```
+
+**Frontend**
+
+Create an Amazon Location API key that allows maps, places and routes, and limit it to your own
+website address. Then:
+
+```bash
+cd frontend
+cp .env.example .env.local     # fill in the API key and the ApiUrl
+npm install
+npm run dev                    # http://localhost:5173
+```
+
+`frontend/deploy.ps1` publishes a build to Amplify Hosting. Change the app id at the top to yours.
+
+## Tests
+
+```bash
+cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, on in-memory AWS
+cd frontend && npm test                                                 # browser tests (uses Microsoft Edge)
+```
+
+The 16 API tests cover merging, spam limits, expiry, votes and bad input. The 18 browser tests cover
+the first-run screen, refused location, reports, routes, languages, offline use and full rides with
+simulated GPS.
+
+## Limits
+
+- Alerts are only as good as the reports. No alert does not mean the road is safe.
+- It covers the Pune area only.
+- The app must stay open on screen during a ride.
+
+## Credits
+
+Built by Rihan for the WeMakeDevs AWS Winter Hacks, December 2026. Maps by Amazon Location Service,
+drawn with [MapLibre GL JS](https://maplibre.org/) (BSD-3-Clause). Built with [React](https://react.dev/)
+and [Vite](https://vite.dev/) (MIT).
