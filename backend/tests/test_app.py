@@ -236,5 +236,18 @@ def test_photo_is_not_published_if_the_check_fails(app):
 
 def test_published_photo_cannot_be_replaced_with_the_upload_link(app):
     report(app, photo_key=upload_photo(app))
-    [item] = app.table.scan()["Items"]
+    [item] = [i for i in app.table.scan()["Items"] if "type" in i]
     assert item["photo_key"].startswith("checked/")
+
+
+def test_one_network_cannot_flood_the_map(app):
+    def send(n, ip):
+        return call(app, "POST /reports", {"lat": 18.40 + n * 0.005, "lng": 73.85, "type": "kite",
+                                           "device_id": f"made-up-{n}"}, ip=ip)[0]
+
+    assert [send(n, "9.9.9.9") for n in range(app.NETWORK_MAX)] == [201] * app.NETWORK_MAX
+    assert send(app.NETWORK_MAX, "9.9.9.9") == 429
+    assert call(app, "POST /photos", ip="9.9.9.9")[0] == 429
+    assert send(app.NETWORK_MAX + 1, "8.8.8.8") == 201      # other riders are not affected
+    assert len(zones(app)) == app.NETWORK_MAX + 1          # the counters are not shown as zones
+    assert "9.9.9.9" not in str(app.table.scan()["Items"])

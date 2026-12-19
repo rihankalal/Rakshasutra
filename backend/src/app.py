@@ -26,6 +26,8 @@ SPAM_WINDOW_S = 5 * 60          # one report per device per zone every 5 min
 CLEARED_TO_HIDE = 2             # "cleared" votes that hide a zone
 PUNE_BOUNDS = (18.0, 19.3, 73.3, 75.0)  # lat_min, lat_max, lng_min, lng_max
 TYPES = {"kite", "string"}
+NETWORK_WINDOW_S = 10 * 60      # spam limit per network: a phone can invent ids, not networks
+NETWORK_MAX = 30                # reports and photo uploads; high because mobile networks are shared
 PHOTO_WEIGHT = 2                # a report with a photo counts as 2
 PHOTO_MAX_BYTES = 2_000_000
 PHOTO_MIN_CONFIDENCE = 60       # Rekognition moderation labels above this block a photo
@@ -39,10 +41,10 @@ def handler(event, _context):
         body = json.loads(event.get("body") or "{}")
         if route == "GET /zones":
             return reply(200, {"zones": active_zones()})
-        if route == "POST /reports":
-            return add_report(body)
-        if route == "POST /photos":
-            return photo_upload_url()
+        if route in ("POST /reports", "POST /photos"):
+            if not network_may_post(event["requestContext"]["http"]["sourceIp"]):
+                return reply(429, {"error": "Too many reports from this network. Try again in a few minutes."})
+            return add_report(body) if route == "POST /reports" else photo_upload_url()
         if route == "POST /zones/{id}/vote":
             return vote(event["pathParameters"]["id"], body, event["requestContext"]["http"]["sourceIp"])
         return reply(404, {"error": "Not found"})
@@ -56,6 +58,23 @@ def reply(status, data):
         "headers": {"content-type": "application/json"},
         "body": json.dumps(data, default=lambda d: int(d) if d % 1 == 0 else float(d)),
     }
+
+
+def network_may_post(ip):
+    """Count this network's posts in the current 10 minutes. Only a hash of the address is kept."""
+    now = int(time.time())
+    window = now // NETWORK_WINDOW_S
+    key = "limit-" + hashlib.sha256(f"{window}:{ip}".encode()).hexdigest()[:16]
+    try:
+        table.update_item(
+            Key={"id": key},
+            UpdateExpression="ADD hits :one SET expires_at = :exp",
+            ConditionExpression="attribute_not_exists(hits) OR hits < :max",
+            ExpressionAttributeValues={":one": 1, ":max": NETWORK_MAX, ":exp": (window + 1) * NETWORK_WINDOW_S},
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+    return True
 
 
 def distance_m(lat1, lng1, lat2, lng2):
@@ -73,7 +92,7 @@ def scan_live():
     items, kwargs = [], {"ConsistentRead": True}
     while True:
         page = table.scan(**kwargs)
-        items += [i for i in page["Items"] if i["expires_at"] > now]
+        items += [i for i in page["Items"] if "type" in i and i["expires_at"] > now]  # not the limit counters
         if "LastEvaluatedKey" not in page:
             return items
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]

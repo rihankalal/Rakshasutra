@@ -435,3 +435,23 @@ test('a photo that fails the check is reported as not used', async ({ page }) =>
   await page.getByRole('button', { name: 'Kites here' }).click()
   await expect(page.locator('.toast')).toContainText('The photo could not be used', { timeout: 10000 })
 })
+
+test('the page language follows the chosen language', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await page.locator('.lang-switch button').nth(2).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'mr')
+})
+
+test('on a ride, zones are fetched every 10 seconds', async ({ page }) => {
+  await fakeApi(page)
+  let fetches = 0
+  page.on('request', (r) => { if (/execute-api.*\/zones$/.test(r.url())) fetches += 1 })
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Nearest')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  const atStart = fetches
+  await page.waitForTimeout(12000)
+  expect(fetches).toBeGreaterThan(atStart)
+})

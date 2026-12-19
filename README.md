@@ -57,13 +57,15 @@ location updates when the app is in the background, and battery saver can do the
 ### Keeping reports honest
 
 - Reports of the same type within 150 m join one zone.
-- A phone can report the same zone once every 5 minutes.
+- A phone can report the same zone once every 5 minutes, and one network can send at most 30 reports
+  or photos in 10 minutes.
 - A zone with a single report is labelled "unconfirmed".
 - A zone disappears 3 hours after its last report, or after 2 riders vote "Cleared". The two votes
   must come from different networks, and a new report or a "Still there" vote cancels them.
 - Every photo is checked by Amazon Rekognition before anyone can see it.
 - A report stores the spot and a random device id. A "Cleared" vote also stores a scrambled (hashed)
-  form of the network address, which is deleted with the zone. No name or phone number is ever asked.
+  form of the network address, which is deleted with the zone. For the spam limit, a hashed address is
+  also counted for up to 10 minutes. No name or phone number is ever asked.
 
 ## How it works on AWS
 
@@ -150,7 +152,7 @@ cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, o
 cd frontend && npm test                                                 # browser tests (Microsoft Edge, or see playwright.config.js)
 ```
 
-The 24 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 26 browser tests cover
+The 25 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 28 browser tests cover
 the first-run screen, refused or approximate location, reports, routes, languages, offline use and full rides with
 simulated GPS.
 
@@ -161,7 +163,8 @@ simulated GPS.
 - Distance is measured in a straight line, so a zone on a nearby parallel road or under a flyover can
   alert too. We accept a false warning rather than miss a real one.
 - The photo check blocks unsuitable pictures. It cannot tell whether a photo really shows kites or manja.
-- It is sized for a city pilot: about 30 requests a second across all riders.
+- It is sized for a city pilot: about 50 requests a second across all riders, or about 500
+  riding at once. One attacker could still use up that limit.
 - It covers the Pune area only.
 - The app must stay open on screen during a ride.
 - It needs precise location. With only approximate location (about 2 km off), it says so instead of

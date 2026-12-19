@@ -15,6 +15,7 @@ import { NEAR_M, distanceM, fillColor, fillOpacity, freshness, zoneRadiusPx, zon
 
 const PUNE = [73.8567, 18.5204]
 const REFRESH_MS = 30000
+const RIDING_REFRESH_MS = 10000 // on a ride, a new report should arrive before the rider does
 // ?at=18.4905,73.844 pins "you" to a spot in Pune, for demos and judges outside the city
 const DEMO_AT = new URLSearchParams(location.search).get('at')?.split(',').map(Number).reverse()
 const DEMO_POS = DEMO_AT?.length === 2 && DEMO_AT.every(Number.isFinite) ? DEMO_AT : null
@@ -113,6 +114,9 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetH, setSheetH] = useState(0)
   const t = STRINGS[lang]
+
+  // screen readers need to know which language to pronounce
+  useEffect(() => { document.documentElement.lang = lang }, [lang])
 
   function chooseLang(l) {
     setLang(l)
@@ -251,7 +255,7 @@ export default function App() {
     return () => m.remove()
   }, [])
 
-  // Load zones now and every 30 s; keep the last list if the network drops
+  // Load zones now and every 30 s (10 s on a ride); keep the last list if the network drops
   useEffect(() => {
     let alive = true
     const load = () =>
@@ -264,10 +268,10 @@ export default function App() {
         })
         .catch(() => alive && setOffline(true))
     load()
-    const timer = setInterval(load, REFRESH_MS)
+    const timer = setInterval(load, riding === 'live' ? RIDING_REFRESH_MS : REFRESH_MS)
     document.addEventListener('visibilitychange', load) // back on screen: ask at once
     return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', load) }
-  }, [])
+  }, [riding])
 
   // Draw zones: circles in the GeoJSON layer, icon (+ count for kites) as HTML labels
   useEffect(() => {

@@ -52,8 +52,8 @@ Resources:
         AllowMethods: [GET, POST, OPTIONS]
         AllowHeaders: [content-type]
       DefaultRouteSettings:
-        ThrottlingBurstLimit: 60
-        ThrottlingRateLimit: 30
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
 
   ApiFunction:
     Type: AWS::Serverless::Function
