@@ -481,7 +481,7 @@ test('without a share sheet the location link is copied', async ({ page, context
 })
 
 // the floating ambulance button must not sit on anything, on small and large phones
-for (const [width, height] of [[320, 568], [412, 915]]) {
+for (const [width, height] of [[320, 568], [320, 540], [412, 915]]) {
   test(`ambulance button covers nothing at ${width}x${height}, with a route on screen`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await fakeApi(page)

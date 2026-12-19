@@ -154,7 +154,7 @@ cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, o
 cd frontend && npm test                                                 # browser tests (Microsoft Edge, or see playwright.config.js)
 ```
 
-The 25 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 38 browser tests cover
+The 25 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 39 browser tests cover
 the first-run screen, refused or approximate location, reports, routes, languages, offline use and full rides with
 simulated GPS.
 
