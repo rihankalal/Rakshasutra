@@ -497,3 +497,30 @@ for (const [width, height] of [[320, 568], [412, 915]]) {
     expect(covered).toEqual([])
   })
 }
+
+// the alert is the point of the app: every part of it must be visible on short screens too
+// Marathi has the longest words, English wraps differently at 360 wide
+for (const [width, height, lang] of [[320, 568, 2], [360, 640, 2], [360, 640, 0], [844, 390, 2]]) {
+  test(`ride alert fits whole at ${width}x${height}, language ${lang}`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height })
+    await fakeApi(page)
+    await page.goto('/')
+    await page.locator('.lang-switch button').nth(lang).click()
+    await page.locator('.ride-btn').click()
+    for (const latitude of [18.5268, 18.5190]) { // kites ahead, then manja ahead
+      await context.setGeolocation({ latitude, longitude: 73.8553 })
+      const alert = page.locator(`.ride-alert.${latitude > 18.52 ? 'kite' : 'string'}`)
+      await expect(alert).toBeVisible()
+      const cut = await alert.evaluate((a) => {
+        const box = a.getBoundingClientRect()
+        return [...a.children].filter((c) => {
+          const r = c.getBoundingClientRect()
+          return r.height && (r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.right > box.right + 1)
+        }).map((c) => c.className || c.tagName)
+      })
+      expect(cut).toEqual([])
+    }
+    await expect(page.locator('.ride .emergency')).toBeInViewport()
+    await expect(page.locator('.end-ride')).toBeInViewport()
+  })
+}

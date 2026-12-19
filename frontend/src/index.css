@@ -294,3 +294,16 @@ button { font-family: inherit; }
 @media (max-height: 480px) { .ride .emergency { flex-direction: row; gap: 10px; justify-content: center; padding: 4px; } }
 /* narrow screens: the map credit moves up, so the ambulance button never covers it */
 @media (max-width: 340px) { .app .maplibregl-ctrl-bottom-left { bottom: calc(var(--sheet-h, 0px) + 72px); } }
+/* The alert must fit whole on any phone: its sizes follow the space the ride screen has for it */
+.ride-body { container-type: size; }
+@container (max-height: 520px) {
+  .ride-body .ride-alert:not(.gps-lost) { bottom: 0; gap: 1.5cqh; padding: 2cqh 8px; border-radius: 0; }
+  .ride-body .ride-alert:not(.gps-lost) .big-icon { font-size: min(52px, 14cqh); }
+  .ride-body .ride-alert:not(.gps-lost) strong { font-size: min(36px, 10cqh, 10cqw); }
+  .ride-body .ride-alert:not(.gps-lost) .dist { font-size: min(56px, 15cqh); line-height: 1.1; }
+  .ride-body .ride-alert:not(.gps-lost) .say { font-size: min(26px, 7.5cqh); line-height: 1.2; }
+  .ride-body .ride-alert:not(.gps-lost) .then { font-size: min(18px, 6cqh); margin: 0; padding-top: 0; padding-bottom: 0; }
+}
+@media (max-height: 700px) { .ride { gap: 8px; padding: 10px 16px; } .ride-note { display: none; } }
+/* a zone pop-up opens above the floating ambulance button, never under it */
+.maplibregl-popup { z-index: 2; }
