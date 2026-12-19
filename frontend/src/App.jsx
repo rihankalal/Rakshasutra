@@ -7,6 +7,7 @@ import QuickReport from './QuickReport.jsx'
 import RideMode from './RideMode.jsx'
 import RouteSearch from './RouteSearch.jsx'
 import FirstRun from './FirstRun.jsx'
+import Emergency from './Emergency.jsx'
 import { EXACT_M, locationProblem } from './location.js'
 import { compactAttribution, styleUrl } from './mapStyle.js'
 import { getRoute, zonesOnRoute } from './route.js'
@@ -382,6 +383,7 @@ export default function App() {
       <RouteSearch t={t} onPick={planRoute} onMessage={showToast} />
       {offline && <div className="notice">{t.offline}</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
+      <Emergency t={t} spot={position && !problem ? { lng: position[0], lat: position[1] } : null} />
       <footer ref={sheetEl} className={`sheet${sheetOpen ? ' open' : ''}`}>
         <button
           className="handle" aria-label={sheetOpen ? t.lessInfo : t.moreInfo} aria-expanded={sheetOpen}

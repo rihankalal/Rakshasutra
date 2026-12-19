@@ -455,3 +455,16 @@ test('on a ride, zones are fetched every 10 seconds', async ({ page }) => {
   await page.waitForTimeout(12000)
   expect(fetches).toBeGreaterThan(atStart)
 })
+
+test('one tap to call an ambulance, with the spot to read out', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  const call = page.getByRole('link', { name: /call 108/ })
+  await expect(call).toHaveAttribute('href', 'tel:108')
+  await expect(call).toContainText('Your spot: 18.53100, 73.85530')
+  await page.getByRole('button', { name: 'Start ride' }).click()
+  const riding = page.locator('.ride').getByRole('link', { name: /call 108/ })
+  await expect(riding).toBeInViewport()
+  await expect(riding).toContainText('18.53100, 73.85530')
+  await expect(page.getByRole('button', { name: 'Hold to end ride' })).toBeInViewport()
+})

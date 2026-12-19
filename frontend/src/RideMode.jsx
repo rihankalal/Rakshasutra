@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { sendVote } from './api.js'
 import { Icon } from './icons.jsx'
+import Emergency from './Emergency.jsx'
 import { DEMO_ROUTE, DEMO_ZONES, startDemoRide } from './demoRide.js'
 import { EXACT_M, locationProblem } from './location.js'
 import RideMap from './RideMap.jsx'
@@ -349,6 +350,8 @@ export default function RideMode({ zones: liveZones, start, routeLine, onReroute
       ) : (
         <p className="ride-note">{t.eyesOnRoad}</p>
       )}
+
+      <Emergency t={t} spot={gpsError ? null : fix} />
 
       {!ending && <button
         className={`end-ride${holding ? ' holding' : ''}`}
