@@ -50,7 +50,7 @@ test('first run: "Not now" keeps the app usable and lets you turn location on la
   await page.goto('/')
   await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page.locator('.status')).toContainText('Location is off')
-  await page.getByRole('button', { name: 'Kites here' }).click()
+  await page.getByRole('button', { name: 'Report kites' }).click()
   await expect(page.locator('.toast')).toContainText('Turn on location first') // no report from an unknown spot
   await page.getByRole('button', { name: 'Turn on' }).click()
   await expect(page.locator('.status')).toContainText('Nearest')
@@ -112,7 +112,7 @@ test('a report can be undone and then is never sent', async ({ page }) => {
   const calls = await fakeApi(page)
   await page.goto('/')
   await expect(page.locator('.status')).toContainText('Nearest')
-  await page.getByRole('button', { name: 'Kites here' }).click()
+  await page.getByRole('button', { name: 'Report kites' }).click()
   await page.getByRole('button', { name: 'Undo' }).click()
   await page.waitForTimeout(6000)
   expect(calls.reports).toHaveLength(0)
@@ -122,7 +122,7 @@ test('a report is sent after 5 seconds with the rider position', async ({ page }
   const calls = await fakeApi(page)
   await page.goto('/')
   await expect(page.locator('.status')).toContainText('Nearest')
-  await page.getByRole('button', { name: 'Manja here' }).click()
+  await page.getByRole('button', { name: 'Report manja' }).click()
   await expect(page.getByText('Zone added')).toBeVisible({ timeout: 8000 })
   expect(calls.reports).toHaveLength(1)
   expect(calls.reports[0]).toMatchObject({ type: 'string', lat: START.latitude, lng: START.longitude })
@@ -269,7 +269,7 @@ test.describe('approximate location only', () => {
     await page.goto('/')
     await expect(page.locator('.status')).toContainText('approximate location')
     await expect(page.locator('.approx-fix')).toContainText('Precise')
-    await page.getByRole('button', { name: 'Manja here' }).click()
+    await page.getByRole('button', { name: 'Report manja' }).click()
     await expect(page.locator('.toast')).toContainText('the report was not sent')
     await page.waitForTimeout(5500)
     expect(calls.reports).toHaveLength(0)
@@ -432,7 +432,7 @@ test('a photo that fails the check is reported as not used', async ({ page }) =>
     r.fulfill({ status: 201, json: { zone: zone('new', 'kite', 18.53, 73.85), merged: false, photo_rejected: true } }))
   await page.goto('/')
   await expect(page.locator('.status')).toContainText('Nearest')
-  await page.getByRole('button', { name: 'Kites here' }).click()
+  await page.getByRole('button', { name: 'Report kites' }).click()
   await expect(page.locator('.toast')).toContainText('The photo could not be used', { timeout: 10000 })
 })
 
@@ -456,17 +456,28 @@ test('on a ride, zones are fetched every 10 seconds', async ({ page }) => {
   expect(fetches).toBeGreaterThan(atStart)
 })
 
-test('one tap to call an ambulance, with the spot to read out', async ({ page }) => {
+test('one tap to call an ambulance, and one to send the spot to someone', async ({ page }) => {
+  await page.addInitScript(() => { window.shared = []; navigator.share = async (d) => window.shared.push(d.url) })
   await fakeApi(page)
   await page.goto('/')
-  const call = page.getByRole('link', { name: /call 108/ })
+  const call = page.getByRole('link', { name: /Ambulance 108/ })
   await expect(call).toHaveAttribute('href', 'tel:108')
-  await expect(call).toContainText('Your spot: 18.53100, 73.85530')
+  await page.getByRole('button', { name: 'Share my location' }).click()
+  expect(await page.evaluate(() => window.shared)).toEqual(['https://maps.google.com/?q=18.53100,73.85530'])
   await page.getByRole('button', { name: 'Start ride' }).click()
-  const riding = page.locator('.ride').getByRole('link', { name: /call 108/ })
-  await expect(riding).toBeInViewport()
-  await expect(riding).toContainText('18.53100, 73.85530')
+  await expect(page.locator('.ride').getByRole('link', { name: /Ambulance 108/ })).toBeInViewport()
+  await expect(page.locator('.ride').getByRole('button', { name: 'Share my location' })).toBeInViewport()
   await expect(page.getByRole('button', { name: 'Hold to end ride' })).toBeInViewport()
+})
+
+test('without a share sheet the location link is copied', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation', 'clipboard-read', 'clipboard-write'])
+  await page.addInitScript(() => { navigator.share = undefined })
+  await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Share my location' }).click()
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('?q=18.53100,73.85530')
 })
 
 // the floating ambulance button must not sit on anything, on small and large phones
@@ -489,6 +500,7 @@ for (const [width, height] of [[320, 568], [412, 915]]) {
     const covered = await page.evaluate(() => {
       const box = (s) => document.querySelector(s).getBoundingClientRect()
       const a = box('.app > .emergency')
+      if (a.left < 0 || a.right > innerWidth) return ['off screen']
       return ['.topbar', '.sheet', '.maplibregl-ctrl-top-right', '.maplibregl-ctrl-bottom-left', '.dest-pin'].filter((s) => {
         const b = box(s)
         return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
@@ -524,3 +536,30 @@ for (const [width, height, lang] of [[320, 568, 2], [360, 640, 2], [360, 640, 0]
     await expect(page.locator('.end-ride')).toBeInViewport()
   })
 }
+
+test('zone markers never draw over the ambulance pill', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.locator('.zone-label').first().waitFor()
+  // put a marker right under the pill, then ask what is on top there
+  const top = await page.evaluate(() => {
+    const pill = document.querySelector('.app > .emergency').getBoundingClientRect()
+    const x = pill.x + 40, y = pill.y + pill.height / 2
+    const marker = document.querySelector('.zone-label')
+    marker.style.cssText += `;position:fixed;left:${x - 15}px;top:${y - 15}px;transform:none;visibility:visible`
+    return !!document.elementFromPoint(x, y).closest('.emergency')
+  })
+  expect(top).toBe(true)
+})
+
+test('demo ride on a sideways phone keeps running and alerts', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 844, height: 390 })
+  await fakeApi(page)
+  await page.goto('/?at=18.5310,73.8553')
+  await page.locator('.handle').click()
+  await page.locator('.demo-ride').click()
+  await expect(page.locator('.ride-alert')).toBeVisible({ timeout: 30000 })
+  expect(errors).toEqual([])
+})

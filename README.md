@@ -39,7 +39,7 @@ location updates when the app is in the background, and battery saver can do the
 
 ## What it does
 
-- **One-tap reports:** "Kites here" or "Manja here", with an optional photo.
+- **One-tap reports:** "Report kites" or "Report manja", with an optional photo.
 - **Plan a ride:** search for a place in Pune and see the kite and manja zones on the way.
   If you take your usual road instead, a new route is drawn from where you are. Alerts never depend on the route.
 - **Hands-free ride mode:**
@@ -51,8 +51,8 @@ location updates when the app is in the background, and battery saver can do the
   | 100 m | Second vibration and a darker panel. The alert is spoken a second time |
   | Ride over | "Still there?" keeps or clears the zone. It is never asked while riding |
 
-- **Call an ambulance:** one tap opens the dialler on 108, Maharashtra's free ambulance number, and
-  shows your spot to read out.
+- **In an emergency:** one tap opens the dialler on 108, Maharashtra's free ambulance number, and another
+  sends a map link of your spot to someone you choose.
 - **Three languages:** English, Hindi and Marathi. The Marathi alerts are recorded by a Pune rider.
 - **Works on a weak connection:** the app opens offline and shows the last zones it saw.
 
@@ -154,7 +154,7 @@ cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, o
 cd frontend && npm test                                                 # browser tests (Microsoft Edge, or see playwright.config.js)
 ```
 
-The 25 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 35 browser tests cover
+The 25 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 38 browser tests cover
 the first-run screen, refused or approximate location, reports, routes, languages, offline use and full rides with
 simulated GPS.
 

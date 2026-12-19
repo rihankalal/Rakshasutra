@@ -83,7 +83,8 @@ export default function RideMap({ t, zones, fix, start, routeLine, alerting = fa
   useEffect(() => {
     if (!ready || !waiting || !(routeLine?.length > 1)) return
     const bounds = routeLine.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(routeLine[0], routeLine[0]))
-    map.current.fitBounds(bounds, { padding: { top: 60, bottom: 130, left: 40, right: 40 }, maxZoom: 16, duration: 0 })
+    const h = el.current.clientHeight // padding taller than the map breaks it, so both follow its height
+    map.current.fitBounds(bounds, { padding: { top: Math.min(60, h * 0.2), bottom: Math.min(CARD_PX, h * 0.4), left: 40, right: 40 }, maxZoom: 16, duration: 0 })
   }, [ready, waiting, routeLine])
 
   // Follow the rider: their arrow sits in the lower third, the road ahead fills the screen
@@ -92,9 +93,10 @@ export default function RideMap({ t, zones, fix, start, routeLine, alerting = fa
     const at = [fix.lng, fix.lat]
     me.current.setLngLat(at).setRotation(fix.heading ?? 0).addTo(map.current)
     if (browsing && !alerting) return
+    const h = el.current.clientHeight // short on a sideways phone: padding taller than the map breaks it
     map.current.easeTo({
       center: at, zoom: FOLLOW_ZOOM, bearing: fix.heading ?? map.current.getBearing(), pitch: 45,
-      padding: { top: el.current.clientHeight * (alerting ? 0.7 : 0.45), bottom: alerting ? 0 : CARD_PX, left: 0, right: 0 },
+      padding: { top: h * (alerting ? 0.7 : 0.45), bottom: alerting ? 0 : Math.min(CARD_PX, h * 0.35), left: 0, right: 0 },
       duration: 900,
     })
   }, [fix, ready, alerting, browsing])

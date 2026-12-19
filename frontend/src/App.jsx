@@ -383,7 +383,7 @@ export default function App() {
       <RouteSearch t={t} onPick={planRoute} onMessage={showToast} />
       {offline && <div className="notice">{t.offline}</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
-      <Emergency t={t} spot={position && !problem ? { lng: position[0], lat: position[1] } : null} />
+      <Emergency compact t={t} spot={position && !problem ? { lng: position[0], lat: position[1] } : null} />
       <footer ref={sheetEl} className={`sheet${sheetOpen ? ' open' : ''}`}>
         <button
           className="handle" aria-label={sheetOpen ? t.lessInfo : t.moreInfo} aria-expanded={sheetOpen}
