@@ -52,8 +52,8 @@ Resources:
         AllowMethods: [GET, POST, OPTIONS]
         AllowHeaders: [content-type]
       DefaultRouteSettings:
-        ThrottlingBurstLimit: 20
-        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 60
+        ThrottlingRateLimit: 30
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -69,6 +69,10 @@ Resources:
             TableName: !Ref ZonesTable
         - S3CrudPolicy:
             BucketName: !Ref PhotosBucket
+        - Statement:
+            - Effect: Allow
+              Action: rekognition:DetectModerationLabels
+              Resource: '*'
       Events:
         ListZones:
           Type: HttpApi

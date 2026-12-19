@@ -23,8 +23,9 @@ export default function QuickReport({ t, position, locate, onSent, onMessage }) 
     setBusy(true)
     try {
       const photoKey = photo ? await uploadPhoto(photo) : undefined
-      const { zone, merged } = await sendReport({ type: report.type, ...(await report.spot), photoKey })
+      const { zone, merged, photo_rejected: photoRejected } = await sendReport({ type: report.type, ...(await report.spot), photoKey })
       onSent(zone, merged)
+      if (photoRejected) onMessage(t.photoRejected) // replaces the "added" message
     } catch (err) {
       onMessage(t[err.message] || t.reportFailed)
     } finally {

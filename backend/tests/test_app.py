@@ -10,6 +10,7 @@ from pathlib import Path
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -33,11 +34,25 @@ def app():
             Bucket="photos", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"}
         )
         import app as module
-        yield importlib.reload(module)
+        module = importlib.reload(module)
+        module.rekognition = FakeRekognition()  # moto does not do image moderation
+        yield module
 
 
-def call(app, route, body=None, zone_id=None):
-    event = {"routeKey": route, "body": json.dumps(body) if body is not None else None}
+class FakeRekognition:
+    labels, error = [], None
+
+    def detect_moderation_labels(self, **_kwargs):
+        if self.error:
+            raise self.error
+        return {"ModerationLabels": self.labels}
+
+
+def call(app, route, body=None, zone_id=None, ip=None):
+    # each device is on its own network unless a test says otherwise
+    ip = ip or f"ip-of-{(body or {}).get('device_id')}"
+    event = {"routeKey": route, "body": json.dumps(body) if body is not None else None,
+             "requestContext": {"http": {"sourceIp": ip}}}
     if zone_id:
         event["pathParameters"] = {"id": zone_id}
     res = app.handler(event, None)
@@ -141,3 +156,85 @@ def test_photo_key_must_be_uploaded_and_well_formed(app):
 
 def test_unknown_route_is_404(app):
     assert call(app, "DELETE /zones")[0] == 404
+
+
+def vote(app, zone_id, choice, device, **kwargs):
+    return call(app, "POST /zones/{id}/vote", {"vote": choice, "device_id": device}, zone_id, **kwargs)
+
+
+def test_new_report_cancels_earlier_cleared_votes(app):
+    zone_id = report(app, "r1", kind="string")[1]["zone"]["id"]
+    vote(app, zone_id, "cleared", "a")
+    report(app, "r2", kind="string")
+    assert zones(app)[0]["cleared"] == 0
+    vote(app, zone_id, "cleared", "b")
+    assert len(zones(app)) == 1                      # one vote since the last report is not enough
+    assert vote(app, zone_id, "cleared", "a")[0] == 200  # and an earlier voter may answer again
+    assert zones(app) == []
+
+
+def test_still_there_vote_cancels_earlier_cleared_votes(app):
+    zone_id = report(app)[1]["zone"]["id"]
+    vote(app, zone_id, "cleared", "a")
+    vote(app, zone_id, "active", "b")
+    vote(app, zone_id, "cleared", "c")
+    assert len(zones(app)) == 1
+
+
+def test_two_cleared_votes_from_one_network_do_not_hide_a_zone(app):
+    zone_id = report(app)[1]["zone"]["id"]
+    assert vote(app, zone_id, "cleared", "a", ip="1.2.3.4")[0] == 200
+    assert vote(app, zone_id, "cleared", "made-up-id", ip="1.2.3.4")[0] == 409
+    assert len(zones(app)) == 1
+    assert vote(app, zone_id, "cleared", "b", ip="5.6.7.8")[0] == 200
+    assert zones(app) == []
+    assert "1.2.3.4" not in str(app.table.scan()["Items"])
+
+
+def test_two_first_reports_at_the_same_moment_make_one_zone(app, monkeypatch):
+    real_scan, seen_empty = app.scan_live, []
+
+    def scan_before_the_other_report_lands():
+        if seen_empty:
+            return real_scan()
+        seen_empty.append(True)
+        return []
+
+    report(app, "phone-1")
+    monkeypatch.setattr(app, "scan_live", scan_before_the_other_report_lands)
+    status, data = report(app, "phone-2")
+    assert status == 200 and data["merged"] is True
+    assert len(zones(app)) == 1 and zones(app)[0]["count"] == 2
+
+
+def test_report_on_a_hidden_zone_starts_it_again(app):
+    zone_id = report(app, "r1")[1]["zone"]["id"]
+    vote(app, zone_id, "cleared", "a")
+    vote(app, zone_id, "cleared", "b")
+    status, data = report(app, "r2")
+    assert status == 201 and len(zones(app)) == 1 and data["zone"]["cleared"] == 0
+
+
+def upload_photo(app):
+    key = call(app, "POST /photos")[1]["key"]
+    boto3.client("s3").put_object(Bucket="photos", Key=key, Body=b"jpeg")
+    return key
+
+
+def test_unsuitable_photo_is_not_published(app):
+    app.rekognition.labels = [{"Name": "Violence", "Confidence": 90}]
+    status, data = report(app, photo_key=upload_photo(app))
+    assert status == 201 and data["photo_rejected"] is True
+    assert data["zone"]["count"] == 1 and "photo_url" not in data["zone"]
+
+
+def test_photo_is_not_published_if_the_check_fails(app):
+    app.rekognition.error = ClientError({"Error": {"Code": "Throttling"}}, "DetectModerationLabels")
+    status, data = report(app, photo_key=upload_photo(app))
+    assert status == 201 and data["photo_rejected"] is True and "photo_url" not in data["zone"]
+
+
+def test_published_photo_cannot_be_replaced_with_the_upload_link(app):
+    report(app, photo_key=upload_photo(app))
+    [item] = app.table.scan()["Items"]
+    assert item["photo_key"].startswith("checked/")

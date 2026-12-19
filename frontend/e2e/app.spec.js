@@ -425,3 +425,13 @@ test('ride map can be moved and goes back to the rider', async ({ page }) => {
   await expect(back).toHaveCount(0)
   await expect.poll(async () => Math.abs((await me.boundingBox()).x - before.x)).toBeLessThan(5)
 })
+
+test('a photo that fails the check is reported as not used', async ({ page }) => {
+  await fakeApi(page)
+  await page.route(/execute-api.*\/reports$/, (r) =>
+    r.fulfill({ status: 201, json: { zone: zone('new', 'kite', 18.53, 73.85), merged: false, photo_rejected: true } }))
+  await page.goto('/')
+  await expect(page.locator('.status')).toContainText('Nearest')
+  await page.getByRole('button', { name: 'Kites here' }).click()
+  await expect(page.locator('.toast')).toContainText('The photo could not be used', { timeout: 10000 })
+})

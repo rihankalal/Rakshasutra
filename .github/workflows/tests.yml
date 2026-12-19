@@ -1,0 +1,30 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: backend}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r requirements-dev.txt boto3
+      - run: python -m pytest
+  app:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: frontend}}
+    env:
+      PW_CHANNEL: chromium
+      # the tests fake every AWS call, so these only need the right shape
+      VITE_API_URL: https://test.execute-api.ap-south-1.amazonaws.com
+      VITE_LOCATION_API_KEY: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: npm ci
+      - run: npm run lint
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

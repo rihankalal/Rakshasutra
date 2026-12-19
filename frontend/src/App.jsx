@@ -255,7 +255,7 @@ export default function App() {
   useEffect(() => {
     let alive = true
     const load = () =>
-      fetchZones()
+      !document.hidden && fetchZones() // a screen nobody sees asks for nothing
         .then((z) => {
           if (!alive) return
           setZones(z)
@@ -265,7 +265,8 @@ export default function App() {
         .catch(() => alive && setOffline(true))
     load()
     const timer = setInterval(load, REFRESH_MS)
-    return () => { alive = false; clearInterval(timer) }
+    document.addEventListener('visibilitychange', load) // back on screen: ask at once
+    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', load) }
   }, [])
 
   // Draw zones: circles in the GeoJSON layer, icon (+ count for kites) as HTML labels

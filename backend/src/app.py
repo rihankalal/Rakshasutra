@@ -1,4 +1,5 @@
 """Rakshasutra API: report kite zones, list active zones, vote on a zone."""
+import hashlib
 import json
 import math
 import os
@@ -17,6 +18,7 @@ s3 = boto3.client(
     "s3", endpoint_url=f"https://s3.{REGION}.amazonaws.com", config=Config(signature_version="s3v4")
 )
 BUCKET = os.environ["BUCKET_NAME"]
+rekognition = boto3.client("rekognition", region_name=REGION)
 
 ZONE_TTL_S = 3 * 60 * 60        # a zone lives 3 h after its latest report
 MERGE_RADIUS_M = 150            # reports this close join the same zone
@@ -26,6 +28,8 @@ PUNE_BOUNDS = (18.0, 19.3, 73.3, 75.0)  # lat_min, lat_max, lng_min, lng_max
 TYPES = {"kite", "string"}
 PHOTO_WEIGHT = 2                # a report with a photo counts as 2
 PHOTO_MAX_BYTES = 2_000_000
+PHOTO_MIN_CONFIDENCE = 60       # Rekognition moderation labels above this block a photo
+CELL_LAT, CELL_LNG = 0.00135, 0.00142  # about 150 m in Pune: one new zone per cell and type
 PHOTO_KEY = re.compile(r"^photos/[0-9a-f]{32}\.jpg$")
 
 
@@ -40,7 +44,7 @@ def handler(event, _context):
         if route == "POST /photos":
             return photo_upload_url()
         if route == "POST /zones/{id}/vote":
-            return vote(event["pathParameters"]["id"], body)
+            return vote(event["pathParameters"]["id"], body, event["requestContext"]["http"]["sourceIp"])
         return reply(404, {"error": "Not found"})
     except (ValueError, KeyError, TypeError) as err:
         return reply(400, {"error": f"Bad request: {err}"})
@@ -66,7 +70,7 @@ def distance_m(lat1, lng1, lat2, lng2):
 def scan_live():
     """All zones that have not expired (TTL deletion can lag by hours)."""
     now = int(time.time())
-    items, kwargs = [], {}
+    items, kwargs = [], {"ConsistentRead": True}
     while True:
         page = table.scan(**kwargs)
         items += [i for i in page["Items"] if i["expires_at"] > now]
@@ -111,6 +115,23 @@ def photo_key_of(body):
     return key
 
 
+def checked_photo(key):
+    """A copy of the photo that passed Rekognition moderation, else None.
+
+    The copy has a new key, so the phone's upload link cannot swap the picture after the check.
+    """
+    copy = f"checked/{uuid.uuid4().hex}.jpg"
+    try:
+        s3.copy_object(Bucket=BUCKET, Key=copy, CopySource={"Bucket": BUCKET, "Key": key})
+        found = rekognition.detect_moderation_labels(
+            Image={"S3Object": {"Bucket": BUCKET, "Name": copy}}, MinConfidence=PHOTO_MIN_CONFIDENCE
+        )["ModerationLabels"]
+    except ClientError as err:
+        print(f"photo not checked: {err}")  # never publish a picture that was not checked
+        return None
+    return None if found else copy
+
+
 def active_zones():
     return [public(z) for z in scan_live() if z["cleared"] < CLEARED_TO_HIDE]
 
@@ -128,7 +149,16 @@ def parse_report(body):
 
 def add_report(body):
     lat, lng, kind, device = parse_report(body)
-    photo = photo_key_of(body)
+    uploaded = photo_key_of(body)
+    photo = checked_photo(uploaded) if uploaded else None
+    response = save_report(lat, lng, kind, device, photo)
+    if uploaded and not photo:
+        data = json.loads(response["body"])
+        return reply(response["statusCode"], {**data, "photo_rejected": True})
+    return response
+
+
+def save_report(lat, lng, kind, device, photo, retried=False):
     weight = PHOTO_WEIGHT if photo else 1
     now = int(time.time())
     nearby = [
@@ -140,11 +170,14 @@ def add_report(body):
         zone = min(nearby, key=lambda z: distance_m(lat, lng, float(z["lat"]), float(z["lng"])))
         if now - zone["reporters"].get(device, 0) < SPAM_WINDOW_S:
             return reply(429, {"error": "You already reported this spot. Try again in a few minutes."})
-        update = "SET #c = #c + :w, reporters.#d = :now, updated_at = :now, expires_at = :exp"
-        values = {":w": weight, ":now": now, ":exp": now + ZONE_TTL_S}
+        # a new report means it is still there, so earlier "cleared" votes no longer count
+        update = ("SET #c = #c + :w, reporters.#d = :now, updated_at = :now, expires_at = :exp, "
+                  "cleared = :zero, voters = :none")
+        values = {":w": weight, ":now": now, ":exp": now + ZONE_TTL_S, ":zero": 0, ":none": {}}
         if photo:
             update += ", photo_key = :p"
             values[":p"] = photo
+        update += " REMOVE clear_nets"
         zone = table.update_item(
             Key={"id": zone["id"]},
             UpdateExpression=update,
@@ -155,7 +188,7 @@ def add_report(body):
         return reply(200, {"zone": public(zone), "merged": True})
 
     zone = {
-        "id": uuid.uuid4().hex[:12],
+        "id": uuid.uuid4().hex[:12] if retried else cell_id(kind, lat, lng),
         "type": kind,
         "lat": Decimal(str(round(lat, 6))),
         "lng": Decimal(str(round(lng, 6))),
@@ -167,30 +200,52 @@ def add_report(body):
         "expires_at": now + ZONE_TTL_S,
         **({"photo_key": photo} if photo else {}),
     }
-    table.put_item(Item=zone)
+    try:
+        table.put_item(
+            Item=zone,
+            ConditionExpression="attribute_not_exists(id) OR expires_at <= :now OR cleared >= :hide",
+            ExpressionAttributeValues={":now": now, ":hide": CLEARED_TO_HIDE},
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        # someone reported this spot at the same moment: look again, and join their zone
+        return save_report(lat, lng, kind, device, photo, retried=True)
     return reply(201, {"zone": public(zone), "merged": False})
 
 
-def vote(zone_id, body):
+def cell_id(kind, lat, lng):
+    """The same id for two first reports of one spot, so only one of them can create the zone."""
+    cell = f"{kind}:{math.floor(lat / CELL_LAT)}:{math.floor(lng / CELL_LNG)}"
+    return hashlib.sha256(cell.encode()).hexdigest()[:12]
+
+
+def vote(zone_id, body, ip):
     choice, device = body["vote"], str(body["device_id"])[:64]
     if choice not in ("active", "cleared") or not device:
         raise ValueError("vote must be active or cleared, device_id required")
     now = int(time.time())
-    field = "count" if choice == "active" else "cleared"
-    update = "SET #f = #f + :one, voters.#d = :v"
-    values = {":one": 1, ":v": choice, ":now": now}
+    condition = "attribute_exists(id) AND expires_at > :now AND attribute_not_exists(voters.#d)"
+    names, values = {"#d": device}, {":one": 1, ":v": choice, ":now": now}
     if choice == "active":
-        update += ", updated_at = :now, expires_at = :exp"
-        values[":exp"] = now + ZONE_TTL_S
+        names["#f"] = "count"
+        update = ("SET #f = #f + :one, voters.#d = :v, updated_at = :now, expires_at = :exp, "
+                  "cleared = :zero REMOVE clear_nets")
+        values.update({":exp": now + ZONE_TTL_S, ":zero": 0})
+    else:
+        # a phone can invent new device ids, so two "cleared" votes must also come from two networks
+        net = hashlib.sha256(f"{zone_id}:{ip}".encode()).hexdigest()[:16]
+        names["#f"] = "cleared"
+        update = "SET #f = #f + :one, voters.#d = :v ADD clear_nets :nets"
+        condition += " AND NOT contains(clear_nets, :net)"
+        values.update({":net": net, ":nets": {net}})
     try:
         zone = table.update_item(
             Key={"id": zone_id},
             UpdateExpression=update,
-            ConditionExpression="attribute_exists(id) AND expires_at > :now AND attribute_not_exists(voters.#d)",
-            ExpressionAttributeNames={"#f": field, "#d": device},
+            ConditionExpression=condition,
+            ExpressionAttributeNames=names,
             ExpressionAttributeValues=values,
             ReturnValues="ALL_NEW",
         )["Attributes"]
     except table.meta.client.exceptions.ConditionalCheckFailedException:
-        return reply(409, {"error": "Zone is gone or you already voted on it."})
+        return reply(409, {"error": "Zone is gone or your vote is already counted."})
     return reply(200, {"zone": public(zone)})

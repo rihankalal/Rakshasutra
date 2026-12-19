@@ -3,7 +3,9 @@
 **Manja alerts for two-wheeler riders in Pune.**
 
 Every winter, up to Makar Sankranti in January, Pune flies kites. Cut kites leave *manja*, a sharp,
-often glass-coated string, hanging across roads at neck height. A rider cannot see it in time.
+often glass-coated string, hanging across roads at neck height. A rider cannot see it in time. In 2018 a
+26-year-old doctor [died in Bhosari](https://medicaldialogues.in/unfortunate-26-year-old-woman-doctor-riding-moped-dies-as-kite-string-slashes-her-throat)
+when manja cut her throat on her two-wheeler.
 
 Rakshasutra lets riders mark where kites are flying or manja is lying, and warns other riders
 **300 m before they reach it**, by voice and vibration, so they never have to look at the phone.
@@ -57,8 +59,11 @@ location updates when the app is in the background, and battery saver can do the
 - Reports of the same type within 150 m join one zone.
 - A phone can report the same zone once every 5 minutes.
 - A zone with a single report is labelled "unconfirmed".
-- A zone disappears 3 hours after its last report, or after 2 riders vote "Cleared".
-- A report stores the spot and a random device id. It never asks for a name or phone number.
+- A zone disappears 3 hours after its last report, or after 2 riders vote "Cleared". The two votes
+  must come from different networks, and a new report or a "Still there" vote cancels them.
+- Every photo is checked by Amazon Rekognition before anyone can see it.
+- A report stores the spot and a random device id. A "Cleared" vote also stores a scrambled (hashed)
+  form of the network address, which is deleted with the zone. No name or phone number is ever asked.
 
 ## How it works on AWS
 
@@ -74,6 +79,7 @@ flowchart LR
         FN["Lambda<br/>Python 3.12"]
         DB[("DynamoDB<br/>zones, with TTL")]
         S3[("S3<br/>photos, deleted after 1 day")]
+        REK["Amazon Rekognition<br/>photo moderation"]
     end
     POLLY["Amazon Polly"]
 
@@ -82,6 +88,7 @@ flowchart LR
     PWA -->|zones, reports, votes| API --> FN --> DB
     FN -->|short-lived upload link| S3
     PWA -->|photo, sent directly| S3
+    FN -->|checks each photo| REK --> S3
     POLLY -.->|English and Hindi clips,<br/>made once before deploy| AMP
 ```
 
@@ -91,6 +98,7 @@ flowchart LR
 | **AWS Lambda** + **API Gateway** | One small Python function behind four routes, rate limited |
 | **Amazon DynamoDB** | Stores zones; TTL removes expired ones without a scheduled job |
 | **Amazon S3** | Optional photos in a private bucket, uploaded straight from the phone |
+| **Amazon Rekognition** | Blocks violent or explicit photos before other riders see them |
 | **Amazon Polly** | Neural voice (Kajal) for English and Hindi. Clips are made in advance, so an alert never waits for the network |
 | **AWS Amplify Hosting** | Serves the app over HTTPS, which location access requires |
 | **AWS SAM** | The whole backend in one file, [`backend/template.yaml`](backend/template.yaml) |
@@ -139,20 +147,29 @@ npm run dev                    # http://localhost:5173
 
 ```bash
 cd backend && pip install -r requirements-dev.txt && python -m pytest   # API, on in-memory AWS
-cd frontend && npm test                                                 # browser tests (uses Microsoft Edge)
+cd frontend && npm test                                                 # browser tests (Microsoft Edge, or see playwright.config.js)
 ```
 
-The 16 API tests cover merging, spam limits, expiry, votes and bad input. The 25 browser tests cover
+The 24 API tests cover merging, spam limits, expiry, votes and photo checks and bad input. The 26 browser tests cover
 the first-run screen, refused or approximate location, reports, routes, languages, offline use and full rides with
 simulated GPS.
 
 ## Limits
 
 - Alerts are only as good as the reports. No alert does not mean the road is safe.
+- There are no accounts, so a determined person can still send false reports or votes.
+- Distance is measured in a straight line, so a zone on a nearby parallel road or under a flyover can
+  alert too. We accept a false warning rather than miss a real one.
+- The photo check blocks unsuitable pictures. It cannot tell whether a photo really shows kites or manja.
+- It is sized for a city pilot: about 30 requests a second across all riders.
 - It covers the Pune area only.
 - The app must stay open on screen during a ride.
 - It needs precise location. With only approximate location (about 2 km off), it says so instead of
   giving wrong alerts, and it does not accept reports.
+
+## Licence
+
+[MIT](LICENSE)
 
 ## Credits
 
