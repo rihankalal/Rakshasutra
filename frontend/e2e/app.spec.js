@@ -468,3 +468,32 @@ test('one tap to call an ambulance, with the spot to read out', async ({ page })
   await expect(riding).toContainText('18.53100, 73.85530')
   await expect(page.getByRole('button', { name: 'Hold to end ride' })).toBeInViewport()
 })
+
+// the floating ambulance button must not sit on anything, on small and large phones
+for (const [width, height] of [[320, 568], [412, 915]]) {
+  test(`ambulance button covers nothing at ${width}x${height}, with a route on screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await fakeApi(page)
+    await page.route(/places\.geo.*search-text/, (r) => r.fulfill({ json: { ResultItems: [
+      { PlaceId: 'p1', Title: 'Swargate', Position: [73.8630, 18.5010] }] } }))
+    await page.route(/routes\.geo/, (r) => r.fulfill({ json: { Routes: [{ Summary: { Distance: 3300, Duration: 540 },
+      Legs: [{ Geometry: { LineString: [[73.8553, 18.5310], [73.8630, 18.5010]] } }] }] } }))
+    await page.goto('/')
+    await page.getByRole('searchbox').fill('Swargate')
+    await page.getByRole('searchbox').press('Enter')
+    await page.locator('.places button').first().click()
+    await page.locator('.dest-pin').waitFor()
+    await page.locator('.handle').click() // the tallest the sheet gets
+    await page.locator('.handle').click()
+    await page.waitForTimeout(2000) // the map finishes moving
+    const covered = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect()
+      const a = box('.app > .emergency')
+      return ['.topbar', '.sheet', '.maplibregl-ctrl-top-right', '.maplibregl-ctrl-bottom-left', '.dest-pin'].filter((s) => {
+        const b = box(s)
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+      })
+    })
+    expect(covered).toEqual([])
+  })
+}

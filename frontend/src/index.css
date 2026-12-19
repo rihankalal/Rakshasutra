@@ -290,3 +290,7 @@ button { font-family: inherit; }
 .app > .emergency { position: absolute; z-index: 1; right: 12px; bottom: calc(var(--sheet-h) + 10px); margin: 0; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .ride .emergency { margin: 0; color: #fca5a5; border-color: #7f1d1d; }
 .ride .emergency span { color: #9ca3af; }
+/* sideways or very short screens: keep the ride map usable */
+@media (max-height: 480px) { .ride .emergency { flex-direction: row; gap: 10px; justify-content: center; padding: 4px; } }
+/* narrow screens: the map credit moves up, so the ambulance button never covers it */
+@media (max-width: 340px) { .app .maplibregl-ctrl-bottom-left { bottom: calc(var(--sheet-h, 0px) + 72px); } }

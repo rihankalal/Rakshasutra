@@ -308,7 +308,7 @@ export default function App() {
     if (line.length > 1) {
       destPin.current = new maplibregl.Marker({ color: '#2563eb', className: 'dest-pin' }).setLngLat(line[line.length - 1]).addTo(map.current)
       const bounds = line.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(line[0], line[0]))
-      const bottom = (sheetEl.current?.offsetHeight ?? 300) + 70 // room for the pin above the sheet
+      const bottom = (sheetEl.current?.offsetHeight ?? 300) + 100 // room for the pin above the sheet and the ambulance button
       map.current.fitBounds(bounds, { padding: { top: 140, bottom, left: 40, right: 40 }, maxZoom: 16 })
     }
   }, [route, mapReady])
