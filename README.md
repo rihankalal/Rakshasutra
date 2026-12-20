@@ -12,15 +12,17 @@ Rakshasutra lets riders mark where kites are flying or manja is lying, and warns
 A *rakshasutra* is the thread tied on the wrist for protection: a thread that protects you from a
 thread that harms.
 
-<img src="docs/kite-in-tree.jpg" alt="A red and white kite caught in the top of a roadside tree" width="260">
-
-*A kite caught in a tree beside a road in Pune, December 2026. Its string is too thin to see in the photo.*
-
 **Live app:** https://main.d1fipccirhk75a.amplifyapp.com
 
 | Home | Route | Kites ahead | Manja ahead |
 |---|---|---|---|
 | ![Map with the nearest zone and report buttons](docs/home.png) | ![Route to Swargate with the kite zones on it](docs/route.png) | ![Amber alert: kites flying, 240 m](docs/ride-kites.png) | ![Red alert: manja on road, 230 m](docs/ride-manja.png) |
+
+| Kite in a tree |
+|---|
+| <img src="docs/kite-in-tree.jpg" alt="A red and white kite caught in the top of a roadside tree" width="200"> |
+
+A kite caught beside a road in Pune, December 2026. Its string is too thin to see in the photo.
 
 ## Try it in one minute
 
