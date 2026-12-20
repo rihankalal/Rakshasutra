@@ -24,6 +24,15 @@ thread that harms.
 
 A kite caught beside a road in Pune, December 2026. Its string is too thin to see in the photo.
 
+> [!IMPORTANT]
+> **Before you ride, do all four:**
+> 1. **Turn battery saver off.** It can stop location updates, so an alert may never come.
+> 2. **Allow precise location.** With only approximate location, you get no alerts and cannot report.
+> 3. **Tap Start ride and keep the app open on screen.**
+> 4. **Turn your volume up.** iPhones do not vibrate, so the voice matters even more.
+>
+> No alert does not mean the road is safe.
+
 ## Try it in one minute
 
 You don't need to be in Pune or on a bike.
