@@ -24,6 +24,12 @@ thread that harms.
 
 A kite caught beside a road in Pune, December 2026. Its string is too thin to see in the photo.
 
+| Zone with a photo (English) | Zone with a photo (Marathi) |
+|---|---|
+| <img src="docs/zone-photo-en.png" alt="A tapped manja zone showing the photo a rider added, the number of reports and how long ago" width="220"> | <img src="docs/zone-photo-mr.png" alt="The same screen in Marathi" width="220"> |
+
+When a rider adds a photo to a report, tapping the zone shows it, with the number of reports and how long ago the last one was.
+
 > [!IMPORTANT]
 > **Before you ride, do all four:**
 > 1. **Turn battery saver off.** It can stop location updates, so an alert may never come.
